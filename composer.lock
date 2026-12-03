@@ -1,0 +1,48 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "d13ef6bbdd35e92de4de9bbbb622926d",
+    "packages": [
+        {
+            "name": "caremillc/framework",
+            "version": "0.1.x-dev",
+            "dist": {
+                "type": "path",
+                "url": "framework",
+                "reference": "1b474c30eed2781905535b9e0281abdaf11de75c"
+            },
+            "require": {
+                "php": "^8.4"
+            },
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Careminate\\": "src/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "The Careminate PHP framework",
+            "transport-options": {
+                "relative": true
+            }
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {
+        "caremillc/framework": 20
+    },
+    "prefer-stable": false,
+    "prefer-lowest": false,
+    "platform": {
+        "php": "^8.4"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.11.0"
+}
