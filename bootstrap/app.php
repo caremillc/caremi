@@ -7,10 +7,13 @@ use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Foundation\Application;
 use Careminate\Http\HttpServiceProvider;
+use Careminate\Http\ResponseFactory;
+use Careminate\Routing\Contract\RouterInterface;
+use Careminate\Routing\RoutingServiceProvider;
 
 /*
 |--------------------------------------------------------------------------
-| Create the application
+| Create application
 |--------------------------------------------------------------------------
 */
 
@@ -20,7 +23,7 @@ $application = new Application(
 
 /*
 |--------------------------------------------------------------------------
-| Load environment variables
+| Load environment
 |--------------------------------------------------------------------------
 */
 
@@ -58,9 +61,30 @@ $application->register(
     HttpServiceProvider::class
 );
 
+$application->register(
+    RoutingServiceProvider::class
+);
+
 /*
 |--------------------------------------------------------------------------
-| Return the application
+| Register application routes
+|--------------------------------------------------------------------------
+*/
+
+$container = $application->container();
+
+/** @var Closure(RouterInterface, ResponseFactory): void $routes */
+$routes = require $application->basePath()
+    . '/routes/web.php';
+
+$routes(
+    $container->make(RouterInterface::class),
+    $container->make(ResponseFactory::class)
+);
+
+/*
+|--------------------------------------------------------------------------
+| Return application
 |--------------------------------------------------------------------------
 */
 
