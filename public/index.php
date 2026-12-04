@@ -1,14 +1,46 @@
-<?php 
-use Careminate\Container\Container;
-use Careminate\Tests\Fixtures\Container\Dependency;
+<?php
+
+declare(strict_types=1);
+
+use Careminate\Foundation\Application;
+
+/*
+|--------------------------------------------------------------------------
+| Register the Composer autoloader
+|--------------------------------------------------------------------------
+*/
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-# Create a new container instance
-$container = new Container();
+/*
+|--------------------------------------------------------------------------
+| Bootstrap the application
+|--------------------------------------------------------------------------
+*/
 
-# Register the Dependency class in the container
-$dependency = $container->make(Dependency::class);
+/** @var Application $application */
+$application = require dirname(__DIR__) . '/bootstrap/app.php';
 
-# Call the name method on the Dependency instance and echo the result
-echo $dependency->name();
+/*
+|--------------------------------------------------------------------------
+| Boot the application
+|--------------------------------------------------------------------------
+*/
+
+$application->boot();
+
+/*
+|--------------------------------------------------------------------------
+| Send the initial HTTP response
+|--------------------------------------------------------------------------
+|
+| This temporary response will be replaced by the HTTP kernel when
+| the framework's HTTP subsystem is implemented.
+|
+*/
+
+http_response_code(200);
+
+header('Content-Type: text/plain; charset=UTF-8');
+
+echo 'Careminate Framework is running.';
