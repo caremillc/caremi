@@ -5,11 +5,14 @@ declare(strict_types=1);
 use Careminate\Foundation\Application;
 use Careminate\Http\Contract\RequestFactoryInterface;
 use Careminate\Http\Contract\ResponseEmitterInterface;
+use Careminate\Http\Middleware\CallableRequestHandler;
+use Careminate\Http\Middleware\Contract\PipelineInterface;
 use Careminate\Http\ResponseFactory;
 use Careminate\Routing\Contract\RouterInterface;
 use Careminate\Routing\Exception\MethodNotAllowedException;
 use Careminate\Routing\Exception\RouteNotFoundException;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 
 /*
 |--------------------------------------------------------------------------
@@ -33,7 +36,7 @@ $application->boot();
 
 /*
 |--------------------------------------------------------------------------
-| Resolve HTTP and routing services
+| Resolve HTTP services
 |--------------------------------------------------------------------------
 */
 
@@ -55,9 +58,13 @@ $router = $container->make(
     RouterInterface::class
 );
 
+$pipeline = $container->make(
+    PipelineInterface::class
+);
+
 /*
 |--------------------------------------------------------------------------
-| Capture HTTP request
+| Capture incoming request
 |--------------------------------------------------------------------------
 */
 
@@ -65,47 +72,71 @@ $request = $requests->capture();
 
 /*
 |--------------------------------------------------------------------------
-| Match and temporarily dispatch route
+| Create terminal request handler
+|--------------------------------------------------------------------------
+*/
+
+$terminal = new CallableRequestHandler(
+    static function (
+        ServerRequestInterface $request
+    ) use ($router, $responses): ResponseInterface {
+        try {
+            $match = $router->match($request);
+        } catch (RouteNotFoundException $exception) {
+            return $responses->text(
+                '404 Not Found',
+                404
+            );
+        } catch (MethodNotAllowedException $exception) {
+            return $responses->text(
+                '405 Method Not Allowed',
+                405
+            )->withHeader(
+                'Allow',
+                implode(
+                    ', ',
+                    $exception->allowedMethods()
+                )
+            );
+        }
+
+        $handler = $match->route()->handler();
+
+        if (!$handler instanceof Closure) {
+            throw new LogicException(
+                'Controller dispatch is not implemented.'
+            );
+        }
+
+        $response = $handler(
+            $request,
+            $match->parameters()
+        );
+
+        if (!$response instanceof ResponseInterface) {
+            throw new LogicException(
+                'Route handlers must return a PSR-7 response.'
+            );
+        }
+
+        return $response;
+    }
+);
+
+/*
+|--------------------------------------------------------------------------
+| Execute middleware pipeline
 |--------------------------------------------------------------------------
 */
 
 try {
-    $match = $router->match($request);
-
-    $handler = $match->route()->handler();
-
-    if (!$handler instanceof Closure) {
-        throw new LogicException(
-            'Controller dispatch is not implemented.'
-        );
-    }
-
-    $response = $handler(
+    $response = $pipeline->process(
         $request,
-        $match->parameters()
-    );
-
-    if (!$response instanceof ResponseInterface) {
-        throw new LogicException(
-            'Route handlers must return a PSR-7 response.'
-        );
-    }
-} catch (RouteNotFoundException $exception) {
-    $response = $responses->text(
-        '404 Not Found',
-        404
-    );
-} catch (MethodNotAllowedException $exception) {
-    $response = $responses->text(
-        '405 Method Not Allowed',
-        405
-    )->withHeader(
-        'Allow',
-        implode(', ', $exception->allowedMethods())
+        $terminal
     );
 } catch (Throwable $exception) {
     error_log(
-        'Careminate route execution failed: '
+        'Careminate request processing failed: '
         . $exception::class
     );
 

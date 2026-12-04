@@ -2,11 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\ResponseHeaderMiddleware;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Foundation\Application;
 use Careminate\Http\HttpServiceProvider;
+use Careminate\Http\Middleware\Contract\PipelineInterface;
+use Careminate\Http\Middleware\MiddlewareServiceProvider;
 use Careminate\Http\ResponseFactory;
 use Careminate\Routing\Contract\RouterInterface;
 use Careminate\Routing\RoutingServiceProvider;
@@ -65,13 +68,37 @@ $application->register(
     RoutingServiceProvider::class
 );
 
+$application->register(
+    MiddlewareServiceProvider::class
+);
+
+/*
+|--------------------------------------------------------------------------
+| Resolve application container
+|--------------------------------------------------------------------------
+*/
+
+$container = $application->container();
+
+/*
+|--------------------------------------------------------------------------
+| Register global middleware
+|--------------------------------------------------------------------------
+*/
+
+$pipeline = $container->make(
+    PipelineInterface::class
+);
+
+$pipeline->pipe(
+    ResponseHeaderMiddleware::class
+);
+
 /*
 |--------------------------------------------------------------------------
 | Register application routes
 |--------------------------------------------------------------------------
 */
-
-$container = $application->container();
 
 /** @var Closure(RouterInterface, ResponseFactory): void $routes */
 $routes = require $application->basePath()
