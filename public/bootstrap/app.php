@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 use Careminate\Foundation\Application;
 
-/*
-|--------------------------------------------------------------------------
-| Create the application
-|--------------------------------------------------------------------------
-|
-| Construct the Careminate application using the normalized project
-| root as its base path.
-|
-*/
-
 $application = new Application(
     dirname(__DIR__)
+);
+
+/*
+|--------------------------------------------------------------------------
+| Initialize application configuration
+|--------------------------------------------------------------------------
+*/
+
+$application->config()->set(
+    'app',
+    [
+        'name' => 'Careminate',
+        'environment' => 'development',
+        'debug' => false,
+        'timezone' => 'UTC',
+    ]
 );
 
 /*
@@ -23,12 +29,9 @@ $application = new Application(
 | Register service providers
 |--------------------------------------------------------------------------
 |
-| Framework and application service providers will be registered here
-| before the application boot lifecycle begins.
+| Register framework and application providers here.
 |
 */
-
-// $application->register(ExampleServiceProvider::class);
 
 /*
 |--------------------------------------------------------------------------
