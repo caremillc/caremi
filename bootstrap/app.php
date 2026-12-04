@@ -6,6 +6,13 @@ use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Foundation\Application;
+use Careminate\Http\HttpServiceProvider;
+
+/*
+|--------------------------------------------------------------------------
+| Create the application
+|--------------------------------------------------------------------------
+*/
 
 $application = new Application(
     dirname(__DIR__)
@@ -13,7 +20,7 @@ $application = new Application(
 
 /*
 |--------------------------------------------------------------------------
-| Load the application environment
+| Load environment variables
 |--------------------------------------------------------------------------
 */
 
@@ -28,7 +35,7 @@ $application->container()->instance(
 
 /*
 |--------------------------------------------------------------------------
-| Load application configuration
+| Load configuration
 |--------------------------------------------------------------------------
 */
 
@@ -43,11 +50,13 @@ $application->config()->set(
 
 /*
 |--------------------------------------------------------------------------
-| Register service providers
+| Register framework service providers
 |--------------------------------------------------------------------------
 */
 
-// Framework and application providers will be registered here.
+$application->register(
+    HttpServiceProvider::class
+);
 
 /*
 |--------------------------------------------------------------------------
