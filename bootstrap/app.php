@@ -8,6 +8,7 @@ use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Foundation\Application;
 use Careminate\Http\HttpServiceProvider;
+use Careminate\Http\KernelServiceProvider;
 use Careminate\Http\Middleware\Contract\PipelineInterface;
 use Careminate\Http\Middleware\MiddlewareServiceProvider;
 use Careminate\Http\ResponseFactory;
@@ -16,7 +17,7 @@ use Careminate\Routing\RoutingServiceProvider;
 
 /*
 |--------------------------------------------------------------------------
-| Create application
+| Create the application
 |--------------------------------------------------------------------------
 */
 
@@ -26,7 +27,7 @@ $application = new Application(
 
 /*
 |--------------------------------------------------------------------------
-| Load environment
+| Load environment variables
 |--------------------------------------------------------------------------
 */
 
@@ -72,9 +73,13 @@ $application->register(
     MiddlewareServiceProvider::class
 );
 
+$application->register(
+    KernelServiceProvider::class
+);
+
 /*
 |--------------------------------------------------------------------------
-| Resolve application container
+| Resolve the application container
 |--------------------------------------------------------------------------
 */
 
@@ -111,7 +116,7 @@ $routes(
 
 /*
 |--------------------------------------------------------------------------
-| Return application
+| Return the application
 |--------------------------------------------------------------------------
 */
 
