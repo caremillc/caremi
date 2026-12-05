@@ -6,10 +6,12 @@ use App\Http\Middleware\ResponseHeaderMiddleware;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
+use Careminate\Exception\ExceptionServiceProvider;
 use Careminate\Foundation\Application;
 use Careminate\Http\HttpServiceProvider;
 use Careminate\Http\KernelServiceProvider;
 use Careminate\Http\Middleware\Contract\PipelineInterface;
+use Careminate\Http\Middleware\ExceptionHandlingMiddleware;
 use Careminate\Http\Middleware\MiddlewareServiceProvider;
 use Careminate\Http\ResponseFactory;
 use Careminate\Routing\Contract\RouterInterface;
@@ -17,7 +19,7 @@ use Careminate\Routing\RoutingServiceProvider;
 
 /*
 |--------------------------------------------------------------------------
-| Create the application
+| Create application
 |--------------------------------------------------------------------------
 */
 
@@ -27,7 +29,7 @@ $application = new Application(
 
 /*
 |--------------------------------------------------------------------------
-| Load environment variables
+| Load environment
 |--------------------------------------------------------------------------
 */
 
@@ -42,7 +44,7 @@ $application->container()->instance(
 
 /*
 |--------------------------------------------------------------------------
-| Load configuration
+| Load application configuration
 |--------------------------------------------------------------------------
 */
 
@@ -74,12 +76,16 @@ $application->register(
 );
 
 $application->register(
+    ExceptionServiceProvider::class
+);
+
+$application->register(
     KernelServiceProvider::class
 );
 
 /*
 |--------------------------------------------------------------------------
-| Resolve the application container
+| Resolve application container
 |--------------------------------------------------------------------------
 */
 
@@ -99,6 +105,10 @@ $pipeline->pipe(
     ResponseHeaderMiddleware::class
 );
 
+$pipeline->pipe(
+    ExceptionHandlingMiddleware::class
+);
+
 /*
 |--------------------------------------------------------------------------
 | Register application routes
@@ -116,7 +126,7 @@ $routes(
 
 /*
 |--------------------------------------------------------------------------
-| Return the application
+| Return application
 |--------------------------------------------------------------------------
 */
 

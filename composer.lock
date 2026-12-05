@@ -12,7 +12,7 @@
             "dist": {
                 "type": "path",
                 "url": "framework",
-                "reference": "9cf7665c932ca0be65fb6283ff22fa10e62dd0fe"
+                "reference": "bed37d57ff130079318562f3ba1686cead12e270"
             },
             "require": {
                 "nyholm/psr7": "^1.8",
