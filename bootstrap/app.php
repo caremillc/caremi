@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\ResponseHeaderMiddleware;
+use Careminate\Controller\ControllerServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
@@ -14,6 +15,7 @@ use Careminate\Http\Middleware\Contract\PipelineInterface;
 use Careminate\Http\Middleware\ExceptionHandlingMiddleware;
 use Careminate\Http\Middleware\MiddlewareServiceProvider;
 use Careminate\Http\ResponseFactory;
+use Careminate\Log\LogServiceProvider;
 use Careminate\Routing\Contract\RouterInterface;
 use Careminate\Routing\RoutingServiceProvider;
 
@@ -59,6 +61,24 @@ $application->config()->set(
 
 /*
 |--------------------------------------------------------------------------
+| Load logging configuration
+|--------------------------------------------------------------------------
+*/
+
+/** @var Closure(RepositoryInterface, string): array<string, mixed> $logging */
+$logging = require $application->basePath()
+    . '/config/logging.php';
+
+$application->config()->set(
+    'logging',
+    $logging(
+        $environment,
+        $application->basePath()
+    )
+);
+
+/*
+|--------------------------------------------------------------------------
 | Register framework service providers
 |--------------------------------------------------------------------------
 */
@@ -76,7 +96,15 @@ $application->register(
 );
 
 $application->register(
+    LogServiceProvider::class
+);
+
+$application->register(
     ExceptionServiceProvider::class
+);
+
+$application->register(
+    ControllerServiceProvider::class
 );
 
 $application->register(
