@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\ResponseHeaderMiddleware;
+use Careminate\Console\ConsoleServiceProvider;
 use Careminate\Controller\ControllerServiceProvider;
+use Careminate\Database\DatabaseServiceProvider;
+use Careminate\Database\Migration\MigrationServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Exception\ExceptionServiceProvider;
+use Careminate\Filesystem\FilesystemServiceProvider;
 use Careminate\Foundation\Application;
 use Careminate\Http\HttpServiceProvider;
 use Careminate\Http\KernelServiceProvider;
@@ -29,6 +33,12 @@ $application = new Application(
     dirname(__DIR__)
 );
 
+$basePath = $application->basePath();
+
+$container = $application->container();
+
+$config = $application->config();
+
 /*
 |--------------------------------------------------------------------------
 | Load environment
@@ -36,10 +46,10 @@ $application = new Application(
 */
 
 $environment = new Loader()->load(
-    $application->basePath()
+    $basePath
 );
 
-$application->container()->instance(
+$container->instance(
     Repository::class,
     $environment
 );
@@ -51,10 +61,10 @@ $application->container()->instance(
 */
 
 /** @var Closure(RepositoryInterface): array<string, mixed> $configuration */
-$configuration = require $application->basePath()
+$configuration = require $basePath
     . '/config/app.php';
 
-$application->config()->set(
+$config->set(
     'app',
     $configuration($environment)
 );
@@ -66,15 +76,42 @@ $application->config()->set(
 */
 
 /** @var Closure(RepositoryInterface, string): array<string, mixed> $logging */
-$logging = require $application->basePath()
+$logging = require $basePath
     . '/config/logging.php';
 
-$application->config()->set(
+$config->set(
     'logging',
-    $logging(
-        $environment,
-        $application->basePath()
-    )
+    $logging($environment, $basePath)
+);
+
+/*
+|--------------------------------------------------------------------------
+| Load filesystem configuration
+|--------------------------------------------------------------------------
+*/
+
+/** @var Closure(RepositoryInterface, string): array<string, mixed> $filesystems */
+$filesystems = require $basePath
+    . '/config/filesystems.php';
+
+$config->set(
+    'filesystems',
+    $filesystems($environment, $basePath)
+);
+
+/*
+|--------------------------------------------------------------------------
+| Load database configuration
+|--------------------------------------------------------------------------
+*/
+
+/** @var Closure(RepositoryInterface, string): array<string, mixed> $database */
+$database = require $basePath
+    . '/config/database.php';
+
+$config->set(
+    'database',
+    $database($environment, $basePath)
 );
 
 /*
@@ -100,6 +137,18 @@ $application->register(
 );
 
 $application->register(
+    FilesystemServiceProvider::class
+);
+
+$application->register(
+    DatabaseServiceProvider::class
+);
+
+$application->register(
+    MigrationServiceProvider::class
+);
+
+$application->register(
     ExceptionServiceProvider::class
 );
 
@@ -111,13 +160,9 @@ $application->register(
     KernelServiceProvider::class
 );
 
-/*
-|--------------------------------------------------------------------------
-| Resolve application container
-|--------------------------------------------------------------------------
-*/
-
-$container = $application->container();
+$application->register(
+    ConsoleServiceProvider::class
+);
 
 /*
 |--------------------------------------------------------------------------
@@ -144,7 +189,7 @@ $pipeline->pipe(
 */
 
 /** @var Closure(RouterInterface, ResponseFactory): void $routes */
-$routes = require $application->basePath()
+$routes = require $basePath
     . '/routes/web.php';
 
 $routes(

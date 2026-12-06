@@ -12,9 +12,10 @@
             "dist": {
                 "type": "path",
                 "url": "framework",
-                "reference": "e88a0f7307306a2f3a70f99be0fb23977bf54f2e"
+                "reference": "673dd0f0c41e44d109999012a39fc5ff353b78be"
             },
             "require": {
+                "ext-pdo": "*",
                 "nyholm/psr7": "^1.8",
                 "nyholm/psr7-server": "^1.1",
                 "php": "^8.5.12",
@@ -27,6 +28,7 @@
                 "vlucas/phpdotenv": "^5.8"
             },
             "require-dev": {
+                "ext-pdo_sqlite": "*",
                 "friendsofphp/php-cs-fixer": "^3.95",
                 "php-parallel-lint/php-parallel-lint": "^1.4",
                 "phpstan/phpstan": "^2.2",

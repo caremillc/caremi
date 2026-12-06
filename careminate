@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+use Careminate\Console\CommandRegistry;
+use Careminate\Console\Contract\KernelInterface;
+use Careminate\Console\Contract\OutputInterface;
+use Careminate\Foundation\Application;
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+
+    exit(1);
+}
+
+try {
+    require __DIR__ . '/vendor/autoload.php';
+
+    /** @var Application $application */
+    $application = require __DIR__ . '/bootstrap/app.php';
+
+    $container = $application->container();
+
+    /*
+    |--------------------------------------------------------------------------
+    | Register application commands
+    |--------------------------------------------------------------------------
+    */
+
+    /** @var Closure(CommandRegistry): void $commands */
+    $commands = require __DIR__ . '/routes/console.php';
+
+    $commands(
+        $container->make(CommandRegistry::class)
+    );
+
+    /*
+    |--------------------------------------------------------------------------
+    | Execute console kernel
+    |--------------------------------------------------------------------------
+    */
+
+    $kernel = $container->make(KernelInterface::class);
+
+    $output = $container->make(OutputInterface::class);
+
+    exit(
+        $kernel->handle(
+            $argv ?? [],
+            $output
+        )
+    );
+} catch (Throwable $e) {
+    fwrite(
+        STDERR,
+        'Unable to complete console execution.' . PHP_EOL
+    );
+
+    // Surface the actual error. Adjust based on your debug flag / config.
+    $debug = ($_SERVER['APP_DEBUG'] ?? $_ENV['APP_DEBUG'] ?? '0') === '1';
+
+    if ($debug) {
+        fwrite(STDERR, $e::class . ': ' . $e->getMessage() . PHP_EOL);
+        fwrite(STDERR, $e->getTraceAsString() . PHP_EOL);
+    } else {
+        fwrite(STDERR, $e->getMessage() . PHP_EOL);
+    }
+
+    exit(1);
+}
