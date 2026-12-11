@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\ResponseHeaderMiddleware;
+use App\Providers\ObserverServiceProvider;
 use Careminate\Console\ConsoleServiceProvider;
 use Careminate\Controller\ControllerServiceProvider;
 use Careminate\Database\DatabaseServiceProvider;
 use Careminate\Database\Migration\MigrationServiceProvider;
+use Careminate\Database\ORM\ORMServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
@@ -146,6 +148,14 @@ $application->register(
 
 $application->register(
     MigrationServiceProvider::class
+);
+
+$application->register(
+    ORMServiceProvider::class
+);
+
+$application->register(
+    ObserverServiceProvider::class
 );
 
 $application->register(
