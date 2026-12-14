@@ -2,8 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Authentication\AccountIdentityResolver;
 use App\Http\Middleware\ResponseHeaderMiddleware;
+use App\Providers\AccountAuthenticationServiceProvider;
+use App\Providers\AccountAuthorizationServiceProvider;
 use App\Providers\ObserverServiceProvider;
+use Careminate\Authentication\AuthenticationServiceProvider;
+use Careminate\Authorization\AuthorizationServiceProvider;
+use Careminate\Cache\CacheServiceProvider;
 use Careminate\Console\ConsoleServiceProvider;
 use Careminate\Controller\ControllerServiceProvider;
 use Careminate\Database\DatabaseServiceProvider;
@@ -22,8 +28,18 @@ use Careminate\Http\Middleware\ExceptionHandlingMiddleware;
 use Careminate\Http\Middleware\MiddlewareServiceProvider;
 use Careminate\Http\ResponseFactory;
 use Careminate\Log\LogServiceProvider;
+use Careminate\RateLimiting\Contract\RateLimiterInterface;
+use Careminate\RateLimiting\Http\ClientIdentifier;
+use Careminate\RateLimiting\Http\ThrottleMiddleware;
+use Careminate\RateLimiting\RateLimit;
+use Careminate\RateLimiting\RateLimitingServiceProvider;
 use Careminate\Routing\Contract\RouterInterface;
 use Careminate\Routing\RoutingServiceProvider;
+use Careminate\Security\Csrf\CsrfServiceProvider;
+use Careminate\Session\Contract\IdentityResolverInterface;
+use Careminate\Session\SessionOptions;
+use Careminate\Session\SessionServiceProvider;
+use Psr\Container\ContainerInterface;
 
 /*
 |--------------------------------------------------------------------------
@@ -116,6 +132,21 @@ $config->set(
     $database($environment, $basePath)
 );
 
+/** Session Configuration */
+$sessionConfig = (
+    require $basePath . '/config/session.php'
+)($environment);
+
+$config->set('session', $sessionConfig);
+
+// cache 
+$cacheConfig = (
+    require $basePath . '/config/cache.php'
+)($environment);
+
+$config->set('cache', $cacheConfig);
+
+
 /*
 |--------------------------------------------------------------------------
 | Register framework service providers
@@ -155,6 +186,39 @@ $application->register(
 );
 
 $application->register(
+    AuthenticationServiceProvider::class
+);
+
+$application->register(
+    AuthenticationServiceProvider::class
+);
+
+$application->register(
+    AccountAuthenticationServiceProvider::class
+);
+
+$application->register(
+    AuthorizationServiceProvider::class
+);
+
+$application->register(
+    AccountAuthorizationServiceProvider::class
+);
+
+$application->register(
+    SessionServiceProvider::class
+);
+
+
+$application->register(
+    CsrfServiceProvider::class
+);
+
+$application->register(
+    RateLimitingServiceProvider::class
+);
+
+$application->register(
     ObserverServiceProvider::class
 );
 
@@ -173,6 +237,64 @@ $application->register(
 $application->register(
     ConsoleServiceProvider::class
 );
+
+
+$container->alias(
+    IdentityResolverInterface::class,
+    AccountIdentityResolver::class
+);
+
+$application->register(
+    CacheServiceProvider::class
+);
+
+
+/**
+ * After registering SessionServiceProvider, and before resolving SessionManager, override the default options instance:
+ */
+$container->instance(
+    SessionOptions::class,
+    new SessionOptions(
+        name: $sessionConfig['name'],
+        secure: $sessionConfig['secure'],
+        idleSeconds: $sessionConfig['idle_seconds'],
+        absoluteSeconds: $sessionConfig['absolute_seconds']
+    )
+);
+
+
+$container->singleton(
+    'middleware.throttle.api',
+    static function (
+        ContainerInterface $container
+    ): ThrottleMiddleware {
+        $limiter = $container->get(
+            RateLimiterInterface::class
+        );
+
+        $responses = $container->get(
+            ResponseFactory::class
+        );
+
+        if (
+            !$limiter instanceof RateLimiterInterface
+            || !$responses instanceof ResponseFactory
+        ) {
+            throw new LogicException(
+                'Invalid rate limiter configuration.'
+            );
+        }
+
+        return new ThrottleMiddleware(
+            $limiter,
+            $responses,
+            new ClientIdentifier(),
+            'api',
+            new RateLimit(60, 60)
+        );
+    }
+);
+
 
 /*
 |--------------------------------------------------------------------------
