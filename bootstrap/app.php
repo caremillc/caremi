@@ -15,12 +15,14 @@ use Careminate\Controller\ControllerServiceProvider;
 use Careminate\Database\DatabaseServiceProvider;
 use Careminate\Database\Migration\MigrationServiceProvider;
 use Careminate\Database\ORM\ORMServiceProvider;
+use Careminate\Encryption\EncryptionServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
 use Careminate\Exception\ExceptionServiceProvider;
 use Careminate\Filesystem\FilesystemServiceProvider;
 use Careminate\Foundation\Application;
+use Careminate\Http\Cookie\CookieServiceProvider;
 use Careminate\Http\HttpServiceProvider;
 use Careminate\Http\KernelServiceProvider;
 use Careminate\Http\Middleware\Contract\PipelineInterface;
@@ -146,6 +148,15 @@ $cacheConfig = (
 
 $config->set('cache', $cacheConfig);
 
+// key 
+$encryptionConfig = (
+    require $basePath . '/config/encryption.php'
+)($environment);
+
+$config->set(
+    'encryption',
+    $encryptionConfig
+);
 
 /*
 |--------------------------------------------------------------------------
@@ -155,6 +166,10 @@ $config->set('cache', $cacheConfig);
 
 $application->register(
     HttpServiceProvider::class
+);
+
+$application->register(
+    CookieServiceProvider::class
 );
 
 $application->register(
@@ -183,10 +198,6 @@ $application->register(
 
 $application->register(
     ORMServiceProvider::class
-);
-
-$application->register(
-    AuthenticationServiceProvider::class
 );
 
 $application->register(
@@ -248,6 +259,9 @@ $application->register(
     CacheServiceProvider::class
 );
 
+$application->register(
+    EncryptionServiceProvider::class
+);
 
 /**
  * After registering SessionServiceProvider, and before resolving SessionManager, override the default options instance:

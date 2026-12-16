@@ -6,10 +6,11 @@ use App\Console\Commands\GreetCommand;
 use App\Console\Commands\StorageListCommand;
 use Careminate\Console\CommandRegistry;
 use Careminate\Database\Command\DatabaseStatusCommand;
+use Careminate\Database\Migration\Command\MakeMigrationCommand;
 use Careminate\Database\Migration\Command\MigrateCommand;
 use Careminate\Database\Migration\Command\MigrateRollbackCommand;
 use Careminate\Database\Migration\Command\MigrateStatusCommand;
-use Careminate\Database\Migration\Command\MakeMigrationCommand;
+use Careminate\Encryption\Console\KeyGenerateCommand;
 
 return static function (CommandRegistry $commands): void {
     $commands->register(
@@ -38,5 +39,8 @@ return static function (CommandRegistry $commands): void {
 
     $commands->register(
         MakeMigrationCommand::class
+    );
+    $commands->register(
+        KeyGenerateCommand::class
     );
 };

@@ -12,10 +12,11 @@
             "dist": {
                 "type": "path",
                 "url": "framework",
-                "reference": "cfbc9fdeb9eabe2021a51b147ab9c7917932f04c"
+                "reference": "93d4484dba37ed5f42c97c74b904f4404b94f57a"
             },
             "require": {
                 "ext-pdo": "*",
+                "ext-sodium": "*",
                 "nyholm/psr7": "^1.8",
                 "nyholm/psr7-server": "^1.1",
                 "php": "^8.5.12",
