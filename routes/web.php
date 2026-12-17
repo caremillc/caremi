@@ -6,6 +6,7 @@ use App\Http\Controllers\DownloadController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\User\UserController;
+use App\Http\Controllers\WelcomeController;
 use App\Http\Middleware\ApiMiddleware;
 use Careminate\Http\ResponseFactory;
 use Careminate\Routing\Contract\RouterInterface;
@@ -20,6 +21,11 @@ return static function (
     | Web routes
     |--------------------------------------------------------------------------
     */
+    $router->get(
+        '/welcome',
+        [WelcomeController::class, 'index'],
+        'welcome'
+    );
 
     $router->get(
         '/',
@@ -35,8 +41,8 @@ return static function (
 
     $router->get(
         '/hello/{name}',
-        static fn (string $name): string =>
-            'Hello, ' . $name,
+        static fn(string $name): string =>
+        'Hello, ' . $name,
         'hello'
     );
 
@@ -147,12 +153,12 @@ return static function (
 
                     $router->options(
                         '/users/{id}',
-                        static fn (): ResponseInterface =>
-                            $responses->noContent()
-                                ->withHeader(
-                                    'Allow',
-                                    'GET, HEAD, PUT, PATCH, DELETE, OPTIONS'
-                                ),
+                        static fn(): ResponseInterface =>
+                        $responses->noContent()
+                            ->withHeader(
+                                'Allow',
+                                'GET, HEAD, PUT, PATCH, DELETE, OPTIONS'
+                            ),
                         'users.options'
                     );
                 }

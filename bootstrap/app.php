@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use App\Authentication\AccountIdentityResolver;
+use App\Events\ReportGenerated;
 use App\Http\Middleware\ResponseHeaderMiddleware;
 use App\Providers\AccountAuthenticationServiceProvider;
 use App\Providers\AccountAuthorizationServiceProvider;
+use App\Providers\ApplicationEventServiceProvider;
 use App\Providers\ObserverServiceProvider;
 use Careminate\Authentication\AuthenticationServiceProvider;
 use Careminate\Authorization\AuthorizationServiceProvider;
@@ -19,6 +21,8 @@ use Careminate\Encryption\EncryptionServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
+use Careminate\Event\Contract\EventDispatcherInterface;
+use Careminate\Event\EventServiceProvider;
 use Careminate\Exception\ExceptionServiceProvider;
 use Careminate\Filesystem\FilesystemServiceProvider;
 use Careminate\Foundation\Application;
@@ -41,6 +45,7 @@ use Careminate\Security\Csrf\CsrfServiceProvider;
 use Careminate\Session\Contract\IdentityResolverInterface;
 use Careminate\Session\SessionOptions;
 use Careminate\Session\SessionServiceProvider;
+use Careminate\View\ViewServiceProvider;
 use Psr\Container\ContainerInterface;
 
 /*
@@ -263,6 +268,18 @@ $application->register(
     EncryptionServiceProvider::class
 );
 
+$application->register(
+    ViewServiceProvider::class
+);
+
+$application->register(
+    EventServiceProvider::class
+);
+
+$application->register(
+    ApplicationEventServiceProvider::class
+);
+
 /**
  * After registering SessionServiceProvider, and before resolving SessionManager, override the default options instance:
  */
@@ -309,6 +326,16 @@ $container->singleton(
     }
 );
 
+/** Application event execution
+ * After application boot:
+ */
+$dispatcher = $application
+    ->container()
+    ->make(EventDispatcherInterface::class);
+
+$dispatcher->dispatch(
+    new ReportGenerated('report-001')
+);
 
 /*
 |--------------------------------------------------------------------------
