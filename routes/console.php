@@ -11,6 +11,9 @@ use Careminate\Database\Migration\Command\MigrateCommand;
 use Careminate\Database\Migration\Command\MigrateRollbackCommand;
 use Careminate\Database\Migration\Command\MigrateStatusCommand;
 use Careminate\Encryption\Console\KeyGenerateCommand;
+use Careminate\Queue\Console\QueueFailedCommand;
+use Careminate\Queue\Console\QueueRetryCommand;
+use Careminate\Queue\Console\QueueWorkCommand;
 
 return static function (CommandRegistry $commands): void {
     $commands->register(
@@ -42,5 +45,17 @@ return static function (CommandRegistry $commands): void {
     );
     $commands->register(
         KeyGenerateCommand::class
+    );
+
+    $commands->register(
+        QueueWorkCommand::class
+    );
+
+    $commands->register(
+        QueueFailedCommand::class
+    );
+
+    $commands->register(
+        QueueRetryCommand::class
     );
 };

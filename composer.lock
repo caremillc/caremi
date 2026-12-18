@@ -12,7 +12,7 @@
             "dist": {
                 "type": "path",
                 "url": "framework",
-                "reference": "aef2df420f56d9bcf16c31b31c0e9ed81b293cfa"
+                "reference": "2837d3a9c1ea67712846ea99eaff367162984a61"
             },
             "require": {
                 "ext-pdo": "*",
