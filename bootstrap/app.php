@@ -4,11 +4,17 @@ declare(strict_types=1);
 
 use App\Authentication\AccountIdentityResolver;
 use App\Events\ReportGenerated;
+use App\Health\ReportsStorageCheck;
 use App\Http\Middleware\ResponseHeaderMiddleware;
+use App\Notification\AccountRecipientResolver;
 use App\Providers\AccountAuthenticationServiceProvider;
 use App\Providers\AccountAuthorizationServiceProvider;
 use App\Providers\ApplicationEventServiceProvider;
+use App\Providers\ApplicationQueueServiceProvider;
+use App\Providers\ApplicationSchedulingServiceProvider;
 use App\Providers\ObserverServiceProvider;
+use App\Providers\PrivateUploadServiceProvider;
+use App\Scheduling\MaintenanceTask;
 use Careminate\Authentication\AuthenticationServiceProvider;
 use Careminate\Authorization\AuthorizationServiceProvider;
 use Careminate\Cache\CacheServiceProvider;
@@ -17,6 +23,8 @@ use Careminate\Controller\ControllerServiceProvider;
 use Careminate\Database\DatabaseServiceProvider;
 use Careminate\Database\Migration\MigrationServiceProvider;
 use Careminate\Database\ORM\ORMServiceProvider;
+use Careminate\Deployment\DeploymentServiceProvider;
+use Careminate\Deployment\Http\MaintenanceMiddleware;
 use Careminate\Encryption\EncryptionServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
@@ -25,15 +33,26 @@ use Careminate\Event\Contract\EventDispatcherInterface;
 use Careminate\Event\EventServiceProvider;
 use Careminate\Exception\ExceptionServiceProvider;
 use Careminate\Filesystem\FilesystemServiceProvider;
+use Careminate\Filesystem\Upload\PrivateUploadStorage;
 use Careminate\Foundation\Application;
+use Careminate\Health\HealthManager;
+use Careminate\Health\HealthServiceProvider;
 use Careminate\Http\Cookie\CookieServiceProvider;
 use Careminate\Http\HttpServiceProvider;
 use Careminate\Http\KernelServiceProvider;
 use Careminate\Http\Middleware\Contract\PipelineInterface;
 use Careminate\Http\Middleware\ExceptionHandlingMiddleware;
 use Careminate\Http\Middleware\MiddlewareServiceProvider;
+use Careminate\Http\Middleware\RequestSizePolicy;
+use Careminate\Http\Middleware\SecurityHeadersMiddleware;
 use Careminate\Http\ResponseFactory;
+use Careminate\Localization\Http\LocaleMiddleware;
+use Careminate\Localization\LocalizationServiceProvider;
 use Careminate\Log\LogServiceProvider;
+use Careminate\Mail\MailServiceProvider;
+use Careminate\Notification\Contract\RecipientResolverInterface;
+use Careminate\Notification\NotificationServiceProvider;
+use Careminate\Queue\QueueServiceProvider;
 use Careminate\RateLimiting\Contract\RateLimiterInterface;
 use Careminate\RateLimiting\Http\ClientIdentifier;
 use Careminate\RateLimiting\Http\ThrottleMiddleware;
@@ -41,6 +60,10 @@ use Careminate\RateLimiting\RateLimit;
 use Careminate\RateLimiting\RateLimitingServiceProvider;
 use Careminate\Routing\Contract\RouterInterface;
 use Careminate\Routing\RoutingServiceProvider;
+use Careminate\Scheduling\Frequency;
+use Careminate\Scheduling\Schedule;
+use Careminate\Scheduling\ScheduledTask;
+use Careminate\Scheduling\SchedulingServiceProvider;
 use Careminate\Security\Csrf\CsrfServiceProvider;
 use Careminate\Session\Contract\IdentityResolverInterface;
 use Careminate\Session\SessionOptions;
@@ -63,6 +86,24 @@ $basePath = $application->basePath();
 $container = $application->container();
 
 $config = $application->config();
+
+/**
+ * check if the application is running in production mode and enforce security checks
+ */
+if (PHP_SAPI !== 'cli') {
+    (new \Careminate\Deployment\ProductionGuard(
+        $application->config()
+    ))->enforce();
+}
+
+/**
+ * add notification
+ */
+$application->config()->set(
+    'notifications',
+    require $application->basePath()
+        . '/config/notifications.php'
+);
 
 /*
 |--------------------------------------------------------------------------
@@ -124,6 +165,14 @@ $config->set(
     $filesystems($environment, $basePath)
 );
 
+/**
+ * uploads
+ */
+$uploadConfig = (
+    require $basePath . '/config/uploads.php'
+)($environment);
+
+$config->set('uploads', $uploadConfig);
 /*
 |--------------------------------------------------------------------------
 | Load database configuration
@@ -163,6 +212,16 @@ $config->set(
     $encryptionConfig
 );
 
+/**
+ *  @var Closure(RepositoryInterface): array<string, mixed> $deployment 
+ */
+$deployment = require $application->basePath()
+    . '/config/deployment.php';
+
+$application->config()->set(
+    'deployment',
+    $deployment($environment)
+);
 /*
 |--------------------------------------------------------------------------
 | Register framework service providers
@@ -277,7 +336,45 @@ $application->register(
 );
 
 $application->register(
+    QueueServiceProvider::class
+);
+
+$application->register(
+    ApplicationQueueServiceProvider::class
+);
+
+$application->register(
     ApplicationEventServiceProvider::class
+);
+
+$application->register(
+    MailServiceProvider::class
+);
+
+$application->register(
+    NotificationServiceProvider::class
+);
+$application->register(
+    SchedulingServiceProvider::class
+);
+
+$application->register(
+    ApplicationSchedulingServiceProvider::class
+);
+
+$application->register(
+    LocalizationServiceProvider::class
+);
+
+$application->register(
+    HealthServiceProvider::class
+);
+$application->register(
+    DeploymentServiceProvider::class
+);
+
+$application->register(
+    PrivateUploadServiceProvider::class
 );
 
 /**
@@ -293,6 +390,18 @@ $container->instance(
     )
 );
 
+$container->instance(
+    RequestSizePolicy::class,
+    new RequestSizePolicy(
+        maxBytes: 1048576
+    )
+);
+
+// notification
+$container->alias(
+    RecipientResolverInterface::class,
+    AccountRecipientResolver::class
+);
 
 $container->singleton(
     'middleware.throttle.api',
@@ -337,6 +446,75 @@ $dispatcher->dispatch(
     new ReportGenerated('report-001')
 );
 
+/**
+ *  mail 
+ */
+$mailConfig = (
+    require $basePath . '/config/mail.php'
+)($environment);
+
+$config->set(
+    'mail',
+    $mailConfig
+);
+/**
+ * 
+ */
+$storage = $container->make(
+    PrivateUploadStorage::class
+);
+/**
+ * register scheduling
+ */
+$schedule = $container->make(
+    Schedule::class
+);
+$schedule->add(
+    new ScheduledTask(
+        'maintenance.daily',
+
+        Frequency::dailyAt(
+            2,
+            0,
+            'Asia/Dubai'
+        ),
+
+        MaintenanceTask::class
+    )
+);
+
+/**
+ * localization
+ */
+$localizationConfig = (
+    require $basePath . '/config/localization.php'
+)($environment);
+
+$config->set(
+    'localization',
+    $localizationConfig
+);
+
+/**
+ * Register the check during an application service provider's boot phase:
+
+ */
+$manager = $this->container()
+    ->make(HealthManager::class);
+
+$path = $this->application()
+    ->basePath() . '/storage/reports';
+
+$manager->register(
+    'reports.storage',
+
+    static fn (): ReportsStorageCheck =>
+        new ReportsStorageCheck($path),
+
+    critical: false
+);
+
+
 /*
 |--------------------------------------------------------------------------
 | Register global middleware
@@ -355,6 +533,17 @@ $pipeline->pipe(
     ExceptionHandlingMiddleware::class
 );
 
+$pipeline->pipe(
+    LocaleMiddleware::class
+);
+
+$pipeline->pipe(
+    MaintenanceMiddleware::class
+);
+
+$pipeline->pipe(
+    SecurityHeadersMiddleware::class
+);
 /*
 |--------------------------------------------------------------------------
 | Register application routes

@@ -1,0 +1,9 @@
+; Apply to the actual web/FPM and CLI/worker production configurations.
+; Merge with the host's existing configuration. Do not replace php.ini.
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+zend.exception_ignore_args = On
+expose_php = Off
+; Route PHP diagnostics to a restricted log destination outside public/.
+; Never enable debug logging of request bodies, credentials, or queue payloads.

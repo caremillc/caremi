@@ -1,0 +1,28 @@
+# Merge into a configured TLS virtual host. Adjust paths for your server.
+DocumentRoot "/var/www/caremi/public"
+<Directory "/var/www/caremi">
+    Require all denied
+    AllowOverride None
+</Directory>
+<Directory "/var/www/caremi/public">
+    Require all granted
+    AllowOverride None
+    Options -Indexes -ExecCGI -Includes -MultiViews
+    DirectoryIndex index.php
+    FallbackResource /index.php
+    <FilesMatch "(?i)^(?!index\.php$).*(?:\.(?:php[0-9]*|phtml|phar|inc|ini|log|sql|sqlite[0-9]*|bak|old|env|pem|key)(?:\.|$)|^\.)">
+        Require all denied
+    </FilesMatch>
+    <FilesMatch "(?i)^(?:composer\.(?:json|lock)|phpunit\.xml(?:\.dist)?)$">
+        Require all denied
+    </FilesMatch>
+</Directory>
+<LocationMatch "(?i)/\.(?!well-known(?:/|$))">
+    Require all denied
+</LocationMatch>
+<LocationMatch "(?i)^/(?!index\.php$).*\.(?:php[0-9]*|phtml|phar)(?:[./]|$)">
+    Require all denied
+</LocationMatch>
+# Configure PHP execution for the root index.php through your installed PHP handler.
+# Do not enable arbitrary CGI or PHP execution in writable directories.
+# Confirm the actual handler configuration does not serve PHP source as static text.

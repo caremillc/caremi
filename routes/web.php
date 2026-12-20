@@ -165,4 +165,21 @@ return static function (
             );
         }
     );
+
+    $router->get(
+    '/health/live',
+
+    [InfrastructureHealthController::class, 'live'],
+
+    'health.live'
+);
+
+$router->get(
+    '/health/ready',
+
+    [InfrastructureHealthController::class, 'ready'],
+
+    'health.ready'
+);
+
 };

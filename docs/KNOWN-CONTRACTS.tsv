@@ -1,0 +1,60 @@
+interface	last_observed_source
+Careminate\Authentication\Contract\AuthenticatableInterface	careminate-035
+Careminate\Authentication\Contract\GuardInterface	careminate-035
+Careminate\Authentication\Contract\PasswordHasherInterface	careminate-035
+Careminate\Authentication\Contract\UserProviderInterface	careminate-035
+Careminate\Authorization\Contract\GateInterface	careminate-036
+Careminate\Authorization\Contract\PermissionResolverInterface	careminate-036
+Careminate\Authorization\Contract\PolicyInterface	careminate-036
+Careminate\Cache\Contract\CacheInterface	careminate-040
+Careminate\Cache\Contract\CacheStoreInterface	careminate-040
+Careminate\Config\Contract\RepositoryInterface	earlier core integration history
+Careminate\Console\Contract\CommandInterface	earlier core integration history
+Careminate\Console\Contract\InputInterface	earlier core integration history
+Careminate\Console\Contract\OutputInterface	earlier core integration history
+Careminate\Database\Contract\ConnectionManagerInterface	earlier core integration history
+Careminate\Database\ORM\Collection\Contract\CollectionInterface	careminate-031-R
+Careminate\Database\ORM\Contract\ModelInterface	earlier core integration history
+Careminate\Database\ORM\Contract\ModelQueryInterface	careminate-031-R
+Careminate\Database\ORM\Pagination\Contract\PaginatorInterface	careminate-031-R
+Careminate\Database\Query\Contract\BuilderInterface	earlier core integration history
+Careminate\Deployment\Contract\DeploymentCheckInterface	careminate-052
+Careminate\Deployment\Contract\DeploymentManagerInterface	careminate-052
+Careminate\Encryption\Contract\EncrypterInterface	careminate-042
+Careminate\Encryption\Contract\KeyProviderInterface	careminate-042
+Careminate\Environment\Contract\RepositoryInterface	earlier core integration history
+Careminate\Event\Contract\EventDispatcherInterface	careminate-044
+Careminate\Event\Contract\EventSubscriberInterface	careminate-044
+Careminate\Event\Contract\ListenerRegistryInterface	careminate-044
+Careminate\Foundation\Contract\ServiceProviderInterface	earlier core integration history
+Careminate\Health\Contract\HealthCheckInterface	careminate-050
+Careminate\Health\Contract\HealthManagerInterface	careminate-050
+Careminate\Http\Contract\ResponseEmitterInterface	earlier core integration history
+Careminate\Http\Cookie\Contract\CookieJarInterface	careminate-041
+Careminate\Http\Middleware\Contract\PipelineInterface	earlier core integration history
+Careminate\Mail\Contract\MailerInterface	careminate-046
+Careminate\Mail\Contract\TransportInterface	careminate-046
+Careminate\Notification\Contract\ChannelInterface	careminate-047
+Careminate\Notification\Contract\NotifiableInterface	careminate-047
+Careminate\Notification\Contract\NotificationDispatcherInterface	careminate-047
+Careminate\Notification\Contract\NotificationInterface	careminate-047
+Careminate\Notification\Contract\RecipientResolverInterface	careminate-047
+Careminate\Queue\Contract\JobInterface	careminate-045
+Careminate\Queue\Contract\QueueInterface	careminate-045
+Careminate\Queue\Contract\QueueStoreInterface	careminate-045
+Careminate\RateLimiting\Contract\RateLimitStoreInterface	careminate-039
+Careminate\RateLimiting\Contract\RateLimiterInterface	careminate-039
+Careminate\Routing\Contract\RouterInterface	earlier core integration history
+Careminate\Scheduling\Contract\LockInterface	careminate-048
+Careminate\Scheduling\Contract\ScheduledTaskInterface	careminate-048
+Careminate\Scheduling\Contract\SchedulerInterface	careminate-048
+Careminate\Security\Csrf\Contract\CsrfTokenManagerInterface	careminate-038
+Careminate\Session\Contract\IdentityResolverInterface	careminate-037
+Careminate\Session\Contract\SessionInterface	careminate-037
+Careminate\Session\Contract\SessionStoreInterface	careminate-037
+Careminate\Testing\Contract\ApplicationFactoryInterface	careminate-051
+Careminate\Validation\Contract\RuleInterface	careminate-034
+Careminate\Validation\Contract\ValidatorInterface	careminate-034
+Careminate\View\Contract\ViewEngineInterface	careminate-043
+Careminate\View\Contract\ViewFactoryInterface	careminate-043
+Careminate\View\Contract\ViewInterface	careminate-043

@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Careminate scheduler each minute
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+Persistent=false
+Unit=careminate-scheduler.service
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=Careminate bounded queue batch
+After=network-online.target
+Wants=network-online.target
+# Adjust paths and service identities before activation.
+[Service]
+Type=oneshot
+User=careminate
+Group=careminate
+WorkingDirectory=/var/www/caremi
+ExecStart=/usr/bin/php /var/www/caremi/careminate queue:work
+TimeoutStartSec=120s
+TimeoutStopSec=15s
+KillMode=control-group
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/caremi/storage
+StandardOutput=journal
+StandardError=journal

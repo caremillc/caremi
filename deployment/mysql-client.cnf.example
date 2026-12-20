@@ -1,0 +1,6 @@
+# Copy OUTSIDE the repository/document root to a private file (0600 on POSIX).
+# Fill using a dedicated authorized staging account; never commit real credentials.
+[client]
+user=replace_with_staging_account
+password=replace_with_staging_password
+# Set TLS options appropriate to the chosen MySQL/MariaDB client if required.

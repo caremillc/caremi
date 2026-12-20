@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "version": "0.1.0",
+  "commit": "",
+  "rc_commit": "",
+  "reviewer": "",
+  "evidence_reference": "",
+  "gates": {
+    "rc_054": false,
+    "security_053_i": false,
+    "operations_055": false,
+    "stable_commit_review": false,
+    "php_84_ci": false,
+    "php_85_ci": false,
+    "application_qa": false,
+    "distribution_review": false
+  }
+}

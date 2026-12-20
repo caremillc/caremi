@@ -1,0 +1,21 @@
+[Unit]
+Description=Careminate scheduled tasks
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=careminate
+Group=careminate
+WorkingDirectory=/var/www/caremi
+ExecStart=/usr/bin/php /var/www/caremi/careminate schedule:run
+TimeoutStartSec=45s
+TimeoutStopSec=10s
+KillMode=control-group
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/caremi/storage
+StandardOutput=journal
+StandardError=journal

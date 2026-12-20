@@ -1,0 +1,26 @@
+# Merge into an existing, correctly configured TLS server block.
+# Linux example; adjust release root and installed PHP-FPM socket.
+root /var/www/caremi/public;
+index index.php;
+autoindex off;
+
+location = /index.php {
+    try_files /index.php =404;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $document_root/index.php;
+    fastcgi_pass unix:/run/php/php8.5-fpm.sock;
+}
+location ~ /\. {
+    deny all;
+}
+location ~* \.(?:php[0-9]*|phtml|phar|inc|ini|log|sql|sqlite[0-9]*|bak|old|env|pem|key)(?:\.|/|$) {
+    return 404;
+}
+location ~* /(?:composer\.(?:json|lock)|phpunit\.xml(?:\.dist)?)$ {
+    return 404;
+}
+location / {
+    try_files $uri /index.php$is_args$args;
+}
+# Only enable HSTS after confirming the entire HTTPS deployment and rollback plan.
+# add_header Strict-Transport-Security "max-age=86400" always;
