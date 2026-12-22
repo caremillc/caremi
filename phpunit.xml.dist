@@ -19,5 +19,9 @@
         <env name="APP_DEBUG" value="false" force="true"/>
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="CACHE_STORE" value="array" force="true"/>
+        <env name="DB_CONNECTION" value="audit-unconfigured" force="true"/>
+        <env name="PRIVATE_UPLOAD_ROOT" value="storage/private" force="true"/>
+        <env name="APP_PREVIOUS_KEYS" value="{}" force="true"/>
+        <env name="APP_KEY" value="" force="true"/>
     </php>
 </phpunit>

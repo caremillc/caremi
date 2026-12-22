@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Authentication\AccountIdentityResolver;
-use App\Events\ReportGenerated;
 use App\Health\ReportsStorageCheck;
 use App\Http\Middleware\ResponseHeaderMiddleware;
 use App\Notification\AccountRecipientResolver;
@@ -25,15 +24,15 @@ use Careminate\Database\Migration\MigrationServiceProvider;
 use Careminate\Database\ORM\ORMServiceProvider;
 use Careminate\Deployment\DeploymentServiceProvider;
 use Careminate\Deployment\Http\MaintenanceMiddleware;
+use Careminate\Deployment\ProductionGuard;
+use Careminate\Development\GeneratorServiceProvider;
 use Careminate\Encryption\EncryptionServiceProvider;
 use Careminate\Environment\Contract\RepositoryInterface;
 use Careminate\Environment\Loader;
 use Careminate\Environment\Repository;
-use Careminate\Event\Contract\EventDispatcherInterface;
 use Careminate\Event\EventServiceProvider;
 use Careminate\Exception\ExceptionServiceProvider;
 use Careminate\Filesystem\FilesystemServiceProvider;
-use Careminate\Filesystem\Upload\PrivateUploadStorage;
 use Careminate\Foundation\Application;
 use Careminate\Health\HealthManager;
 use Careminate\Health\HealthServiceProvider;
@@ -68,6 +67,7 @@ use Careminate\Security\Csrf\CsrfServiceProvider;
 use Careminate\Session\Contract\IdentityResolverInterface;
 use Careminate\Session\SessionOptions;
 use Careminate\Session\SessionServiceProvider;
+use Careminate\Validation\ValidationServiceProvider;
 use Careminate\View\ViewServiceProvider;
 use Psr\Container\ContainerInterface;
 
@@ -86,24 +86,6 @@ $basePath = $application->basePath();
 $container = $application->container();
 
 $config = $application->config();
-
-/**
- * check if the application is running in production mode and enforce security checks
- */
-if (PHP_SAPI !== 'cli') {
-    (new \Careminate\Deployment\ProductionGuard(
-        $application->config()
-    ))->enforce();
-}
-
-/**
- * add notification
- */
-$application->config()->set(
-    'notifications',
-    require $application->basePath()
-        . '/config/notifications.php'
-);
 
 /*
 |--------------------------------------------------------------------------
@@ -134,6 +116,10 @@ $config->set(
     'app',
     $configuration($environment)
 );
+
+// Validate only after the real application configuration has been populated.
+(new ProductionGuard($config))->enforce();
+
 
 /*
 |--------------------------------------------------------------------------
@@ -170,7 +156,7 @@ $config->set(
  */
 $uploadConfig = (
     require $basePath . '/config/uploads.php'
-)($environment);
+)($environment, $basePath);
 
 $config->set('uploads', $uploadConfig);
 /*
@@ -222,6 +208,11 @@ $application->config()->set(
     'deployment',
     $deployment($environment)
 );
+// All configuration must be available before service-provider registration.
+$config->set('mail', (require $basePath.'/config/mail.php')($environment));
+$config->set('localization', (require $basePath.'/config/localization.php')($environment));
+$config->set('notifications', require $basePath.'/config/notifications.php');
+
 /*
 |--------------------------------------------------------------------------
 | Register framework service providers
@@ -263,6 +254,8 @@ $application->register(
 $application->register(
     ORMServiceProvider::class
 );
+
+$application->register(ValidationServiceProvider::class);
 
 $application->register(
     AuthenticationServiceProvider::class
@@ -377,6 +370,18 @@ $application->register(
     PrivateUploadServiceProvider::class
 );
 
+if (PHP_SAPI === 'cli'
+    && in_array(
+        $application->config()->get('app.environment'),
+        ['local', 'development', 'testing'],
+        true
+    )
+) {
+    $application->register(
+        GeneratorServiceProvider::class
+    );
+}
+
 /**
  * After registering SessionServiceProvider, and before resolving SessionManager, override the default options instance:
  */
@@ -404,7 +409,7 @@ $container->alias(
 );
 
 $container->singleton(
-    'middleware.throttle.api',
+    ThrottleMiddleware::class,
     static function (
         ContainerInterface $container
     ): ThrottleMiddleware {
@@ -435,34 +440,8 @@ $container->singleton(
     }
 );
 
-/** Application event execution
- * After application boot:
- */
-$dispatcher = $application
-    ->container()
-    ->make(EventDispatcherInterface::class);
+$container->alias('middleware.throttle.api', ThrottleMiddleware::class);
 
-$dispatcher->dispatch(
-    new ReportGenerated('report-001')
-);
-
-/**
- *  mail 
- */
-$mailConfig = (
-    require $basePath . '/config/mail.php'
-)($environment);
-
-$config->set(
-    'mail',
-    $mailConfig
-);
-/**
- * 
- */
-$storage = $container->make(
-    PrivateUploadStorage::class
-);
 /**
  * register scheduling
  */
@@ -483,37 +462,14 @@ $schedule->add(
     )
 );
 
-/**
- * localization
- */
-$localizationConfig = (
-    require $basePath . '/config/localization.php'
-)($environment);
-
-$config->set(
-    'localization',
-    $localizationConfig
-);
-
-/**
- * Register the check during an application service provider's boot phase:
-
- */
-$manager = $this->container()
-    ->make(HealthManager::class);
-
-$path = $this->application()
-    ->basePath() . '/storage/reports';
-
+// Register an optional check using the application/container in scope.
+$manager = $container->make(HealthManager::class);
+$path = $basePath.'/storage/reports';
 $manager->register(
     'reports.storage',
-
-    static fn (): ReportsStorageCheck =>
-        new ReportsStorageCheck($path),
-
+    static fn (): ReportsStorageCheck => new ReportsStorageCheck($path),
     critical: false
 );
-
 
 /*
 |--------------------------------------------------------------------------
@@ -525,13 +481,9 @@ $pipeline = $container->make(
     PipelineInterface::class
 );
 
-$pipeline->pipe(
-    ResponseHeaderMiddleware::class
-);
-
-$pipeline->pipe(
-    ExceptionHandlingMiddleware::class
-);
+$pipeline->pipe(SecurityHeadersMiddleware::class);
+$pipeline->pipe(ResponseHeaderMiddleware::class);
+$pipeline->pipe(ExceptionHandlingMiddleware::class);
 
 $pipeline->pipe(
     LocaleMiddleware::class
@@ -541,9 +493,6 @@ $pipeline->pipe(
     MaintenanceMiddleware::class
 );
 
-$pipeline->pipe(
-    SecurityHeadersMiddleware::class
-);
 /*
 |--------------------------------------------------------------------------
 | Register application routes

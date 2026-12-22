@@ -1,0 +1,1129 @@
+diff --git a/.env.example b/.env.example
+index dd8910a..4e9023b 100644
+--- a/.env.example
++++ b/.env.example
+@@ -48,5 +48,5 @@ MAIL_PASSWORD=
+ APP_LOCALE=en
+ APP_FALLBACK_LOCALE=en
+ 
+-PRIVATE_UPLOAD_ROOT=storage/uploads
+-PRIVATE_UPLOAD_MAX_BYTES=2097152
+\ No newline at end of file
++PRIVATE_UPLOAD_ROOT=storage/private
++PRIVATE_UPLOAD_MAX_BYTES=2097152
+diff --git a/app/Providers/PrivateUploadServiceProvider.php b/app/Providers/PrivateUploadServiceProvider.php
+index 82aa9ac..53f7877 100644
+--- a/app/Providers/PrivateUploadServiceProvider.php
++++ b/app/Providers/PrivateUploadServiceProvider.php
+@@ -21,12 +21,29 @@ final class PrivateUploadServiceProvider extends ServiceProvider
+     {
+         $container = $this->container();
+         $config = $this->application()->config();
+-        $container->singleton(PrivateUploadStorage::class, static function (ContainerInterface $c) use ($config): PrivateUploadStorage {
++        $basePath = $this->application()->basePath();
++        $container->singleton(PrivateUploadStorage::class, static function (ContainerInterface $c) use ($config, $basePath): PrivateUploadStorage {
+             $root = $config->get('uploads.root');
+             $limit = $config->get('uploads.max_bytes', 2097152);
+             if (!is_string($root) || $root === '' || !is_int($limit)) {
+                 throw new \LogicException('Invalid private upload configuration.');
+             }
++            $canonical = realpath($root);
++            $public = realpath($basePath.'/public');
++            if ($canonical === false || $public === false) {
++                throw new \LogicException('Private or public storage directory is unavailable.');
++            }
++            $privatePath = rtrim(str_replace('\\', '/', $canonical), '/');
++            $publicPath = rtrim(str_replace('\\', '/', $public), '/');
++            if (PHP_OS_FAMILY === 'Windows') {
++                $privatePath = strtolower($privatePath);
++                $publicPath = strtolower($publicPath);
++            }
++            if ($privatePath === $publicPath
++                || str_starts_with($privatePath.'/', $publicPath.'/')
++                || str_starts_with($publicPath.'/', $privatePath.'/')) {
++                throw new \LogicException('Private uploads must be separate from the public directory.');
++            }
+             return new PrivateUploadStorage($root, new UploadPolicy($limit));
+         });
+         $container->singleton(PrivateUploadDownload::class, static function (ContainerInterface $c): PrivateUploadDownload {
+diff --git a/bootstrap/app.php b/bootstrap/app.php
+index bb5a4e0..576e654 100644
+--- a/bootstrap/app.php
++++ b/bootstrap/app.php
+@@ -3,7 +3,6 @@
+ declare(strict_types=1);
+ 
+ use App\Authentication\AccountIdentityResolver;
+-use App\Events\ReportGenerated;
+ use App\Health\ReportsStorageCheck;
+ use App\Http\Middleware\ResponseHeaderMiddleware;
+ use App\Notification\AccountRecipientResolver;
+@@ -25,15 +24,14 @@ use Careminate\Database\Migration\MigrationServiceProvider;
+ use Careminate\Database\ORM\ORMServiceProvider;
+ use Careminate\Deployment\DeploymentServiceProvider;
+ use Careminate\Deployment\Http\MaintenanceMiddleware;
++use Careminate\Deployment\ProductionGuard;
+ use Careminate\Encryption\EncryptionServiceProvider;
+ use Careminate\Environment\Contract\RepositoryInterface;
+ use Careminate\Environment\Loader;
+ use Careminate\Environment\Repository;
+-use Careminate\Event\Contract\EventDispatcherInterface;
+ use Careminate\Event\EventServiceProvider;
+ use Careminate\Exception\ExceptionServiceProvider;
+ use Careminate\Filesystem\FilesystemServiceProvider;
+-use Careminate\Filesystem\Upload\PrivateUploadStorage;
+ use Careminate\Foundation\Application;
+ use Careminate\Health\HealthManager;
+ use Careminate\Health\HealthServiceProvider;
+@@ -68,6 +66,7 @@ use Careminate\Security\Csrf\CsrfServiceProvider;
+ use Careminate\Session\Contract\IdentityResolverInterface;
+ use Careminate\Session\SessionOptions;
+ use Careminate\Session\SessionServiceProvider;
++use Careminate\Validation\ValidationServiceProvider;
+ use Careminate\View\ViewServiceProvider;
+ use Psr\Container\ContainerInterface;
+ 
+@@ -87,24 +86,6 @@ $container = $application->container();
+ 
+ $config = $application->config();
+ 
+-/**
+- * check if the application is running in production mode and enforce security checks
+- */
+-if (PHP_SAPI !== 'cli') {
+-    (new \Careminate\Deployment\ProductionGuard(
+-        $application->config()
+-    ))->enforce();
+-}
+-
+-/**
+- * add notification
+- */
+-$application->config()->set(
+-    'notifications',
+-    require $application->basePath()
+-        . '/config/notifications.php'
+-);
+-
+ /*
+ |--------------------------------------------------------------------------
+ | Load environment
+@@ -135,6 +116,10 @@ $config->set(
+     $configuration($environment)
+ );
+ 
++// Validate only after the real application configuration has been populated.
++(new ProductionGuard($config))->enforce();
++
++
+ /*
+ |--------------------------------------------------------------------------
+ | Load logging configuration
+@@ -170,7 +155,7 @@ $config->set(
+  */
+ $uploadConfig = (
+     require $basePath . '/config/uploads.php'
+-)($environment);
++)($environment, $basePath);
+ 
+ $config->set('uploads', $uploadConfig);
+ /*
+@@ -222,6 +207,11 @@ $application->config()->set(
+     'deployment',
+     $deployment($environment)
+ );
++// All configuration must be available before service-provider registration.
++$config->set('mail', (require $basePath.'/config/mail.php')($environment));
++$config->set('localization', (require $basePath.'/config/localization.php')($environment));
++$config->set('notifications', require $basePath.'/config/notifications.php');
++
+ /*
+ |--------------------------------------------------------------------------
+ | Register framework service providers
+@@ -264,6 +254,8 @@ $application->register(
+     ORMServiceProvider::class
+ );
+ 
++$application->register(ValidationServiceProvider::class);
++
+ $application->register(
+     AuthenticationServiceProvider::class
+ );
+@@ -404,7 +396,7 @@ $container->alias(
+ );
+ 
+ $container->singleton(
+-    'middleware.throttle.api',
++    ThrottleMiddleware::class,
+     static function (
+         ContainerInterface $container
+     ): ThrottleMiddleware {
+@@ -435,34 +427,8 @@ $container->singleton(
+     }
+ );
+ 
+-/** Application event execution
+- * After application boot:
+- */
+-$dispatcher = $application
+-    ->container()
+-    ->make(EventDispatcherInterface::class);
+-
+-$dispatcher->dispatch(
+-    new ReportGenerated('report-001')
+-);
+-
+-/**
+- *  mail 
+- */
+-$mailConfig = (
+-    require $basePath . '/config/mail.php'
+-)($environment);
++$container->alias('middleware.throttle.api', ThrottleMiddleware::class);
+ 
+-$config->set(
+-    'mail',
+-    $mailConfig
+-);
+-/**
+- * 
+- */
+-$storage = $container->make(
+-    PrivateUploadStorage::class
+-);
+ /**
+  * register scheduling
+  */
+@@ -483,38 +449,15 @@ $schedule->add(
+     )
+ );
+ 
+-/**
+- * localization
+- */
+-$localizationConfig = (
+-    require $basePath . '/config/localization.php'
+-)($environment);
+-
+-$config->set(
+-    'localization',
+-    $localizationConfig
+-);
+-
+-/**
+- * Register the check during an application service provider's boot phase:
+-
+- */
+-$manager = $this->container()
+-    ->make(HealthManager::class);
+-
+-$path = $this->application()
+-    ->basePath() . '/storage/reports';
+-
++// Register an optional check using the application/container in scope.
++$manager = $container->make(HealthManager::class);
++$path = $basePath.'/storage/reports';
+ $manager->register(
+     'reports.storage',
+-
+-    static fn (): ReportsStorageCheck =>
+-        new ReportsStorageCheck($path),
+-
++    static fn (): ReportsStorageCheck => new ReportsStorageCheck($path),
+     critical: false
+ );
+ 
+-
+ /*
+ |--------------------------------------------------------------------------
+ | Register global middleware
+@@ -525,13 +468,9 @@ $pipeline = $container->make(
+     PipelineInterface::class
+ );
+ 
+-$pipeline->pipe(
+-    ResponseHeaderMiddleware::class
+-);
+-
+-$pipeline->pipe(
+-    ExceptionHandlingMiddleware::class
+-);
++$pipeline->pipe(SecurityHeadersMiddleware::class);
++$pipeline->pipe(ResponseHeaderMiddleware::class);
++$pipeline->pipe(ExceptionHandlingMiddleware::class);
+ 
+ $pipeline->pipe(
+     LocaleMiddleware::class
+@@ -541,9 +480,6 @@ $pipeline->pipe(
+     MaintenanceMiddleware::class
+ );
+ 
+-$pipeline->pipe(
+-    SecurityHeadersMiddleware::class
+-);
+ /*
+ |--------------------------------------------------------------------------
+ | Register application routes
+diff --git a/composer.json b/composer.json
+index 9ae05ab..1cb6a91 100644
+--- a/composer.json
++++ b/composer.json
+@@ -1,31 +1,34 @@
+-
+ {
+-    "name": "caremillc/caremi",
+-    "description": "A minimal Careminate application",
+-    "type": "project",
+-    "license": "MIT",
+-    "require": {
+-        "php": "^8.5.12",
+-        "caremillc/framework": "0.1.x-dev"
+-    },
+-    "repositories": [
+-        {
+-            "type": "path",
+-            "url": "framework",
+-            "options": {
+-                "symlink": true,
+-                "versions": {
+-                    "caremillc/framework": "0.1.x-dev"
+-                }
+-            }
++  "name": "caremillc/caremi",
++  "description": "A minimal Careminate application",
++  "type": "project",
++  "license": "MIT",
++  "require": {
++    "php": "^8.4",
++    "caremillc/framework": "0.1.x-dev"
++  },
++  "repositories": [
++    {
++      "type": "path",
++      "url": "framework",
++      "options": {
++        "symlink": true,
++        "versions": {
++          "caremillc/framework": "0.1.x-dev"
+         }
+-    ],
+-    "autoload": {
+-        "psr-4": {
+-            "App\\": "app/"
+-        }
+-    },
+-    "config": {
+-        "sort-packages": true
++      }
++    }
++  ],
++  "autoload": {
++    "psr-4": {
++      "App\\": "app/"
+     }
++  },
++  "config": {
++    "sort-packages": true
++  },
++  "require-dev": {
++    "ext-pdo_sqlite": "*",
++    "phpunit/phpunit": "^13.0"
++  }
+ }
+diff --git a/config/uploads.php b/config/uploads.php
+index 9fec4bb..ee4b3d3 100644
+--- a/config/uploads.php
++++ b/config/uploads.php
+@@ -4,12 +4,24 @@ declare(strict_types=1);
+ 
+ use Careminate\Environment\Contract\RepositoryInterface;
+ 
+-return static function (RepositoryInterface $environment): array {
+-    $root = $environment->get('PRIVATE_UPLOAD_ROOT');
++return static function (RepositoryInterface $environment, ?string $basePath = null): array {
++    $basePath ??= dirname(__DIR__);
++    $root = $environment->get('PRIVATE_UPLOAD_ROOT', 'storage/private');
+     $raw = $environment->get('PRIVATE_UPLOAD_MAX_BYTES', '2097152');
+-    if (!is_string($root) || $root === '' || !is_string($raw)
+-        || preg_match('/\A[1-9][0-9]{0,6}\z/', $raw) !== 1 || (int) $raw > 8388608) {
++    if (!is_string($root) || trim($root) === '' || str_contains($root, "\0")
++        || !is_string($raw) || preg_match('/\A[1-9][0-9]{0,6}\z/', $raw) !== 1
++        || (int) $raw > 8388608) {
+         throw new LogicException('Invalid private upload configuration.');
+     }
++
++    // Normalize separators, then distinguish rooted and drive-absolute paths.
++    $root = str_replace('\\', '/', $root);
++    if (preg_match('/\A[A-Za-z]:[^\/]/', $root) === 1 || preg_match('/\A[A-Za-z]:\z/', $root) === 1) {
++        throw new LogicException('Drive-relative storage paths are unsupported.');
++    }
++    if (!str_starts_with($root, '/') && preg_match('/\A[A-Za-z]:\//', $root) !== 1) {
++        $root = rtrim($basePath, '/\\').DIRECTORY_SEPARATOR.$root;
++    }
++
+     return ['root' => $root, 'max_bytes' => (int) $raw];
+ };
+diff --git a/framework/.github/workflows/ci.yml b/framework/.github/workflows/ci.yml
+index 91b8a8a..548d3b2 100644
+--- a/framework/.github/workflows/ci.yml
++++ b/framework/.github/workflows/ci.yml
+@@ -19,6 +19,7 @@ jobs:
+       fail-fast: false
+       matrix:
+         php:
++          - '8.4'
+           - '8.5'
+         os:
+           - ubuntu-latest
+@@ -34,7 +35,7 @@ jobs:
+         uses: shivammathur/setup-php@v2
+         with:
+           php-version: ${{ matrix.php }}
+-          extensions: mbstring, dom, xml, xmlwriter
++          extensions: mbstring, dom, xml, xmlwriter, pdo_sqlite, pdo_mysql, intl, sodium, openssl, fileinfo, ctype, curl
+           tools: composer:v2
+           coverage: none
+ 
+diff --git a/framework/.github/workflows/release-candidate.yml b/framework/.github/workflows/release-candidate.yml
+index c090706..7362638 100644
+--- a/framework/.github/workflows/release-candidate.yml
++++ b/framework/.github/workflows/release-candidate.yml
+@@ -5,7 +5,7 @@ on:
+   pull_request:
+   push:
+     branches: [main]
+-    tags: ['v0.1.0-RC*']
++    tags: ['v0.1.0-RC*', 'v0.1.0']
+ 
+ permissions:
+   contents: read
+@@ -30,7 +30,7 @@ jobs:
+         uses: shivammathur/setup-php@bf6b4fbd49ca58e4608c9c89fba0b8d90bd2a39f # 2.35.5
+         with:
+           php-version: ${{ matrix.php }}
+-          extensions: mbstring, dom, xml, xmlwriter, pdo_sqlite, pdo_mysql, intl, sodium, openssl, fileinfo, curl
++          extensions: mbstring, dom, xml, xmlwriter, pdo_sqlite, pdo_mysql, intl, sodium, openssl, fileinfo, ctype, curl
+           coverage: none
+           tools: composer:v2
+         env:
+diff --git a/framework/composer.json b/framework/composer.json
+index 89dfd1d..b1d868a 100644
+--- a/framework/composer.json
++++ b/framework/composer.json
+@@ -4,12 +4,14 @@
+   "type": "library",
+   "license": "MIT",
+   "require": {
+-    "php": "^8.5.12",
++    "php": "^8.4",
++    "dragonmantank/cron-expression": "^3.6.1",
++    "ext-ctype": "*",
++    "ext-fileinfo": "*",
+     "ext-intl": "*",
+     "ext-openssl": "*",
+     "ext-pdo": "*",
+     "ext-sodium": "*",
+-    "dragonmantank/cron-expression": "^3.6.1",
+     "nyholm/psr7": "^1.8",
+     "nyholm/psr7-server": "^1.1",
+     "psr/container": "^2.0.2",
+@@ -43,7 +45,7 @@
+   },
+   "config": {
+     "platform": {
+-      "php": "8.5.12"
++      "php": "8.4.1"
+     },
+     "sort-packages": true
+   },
+diff --git a/framework/phpstan.neon.dist b/framework/phpstan.neon.dist
+index 40542fd..c22c3ca 100644
+--- a/framework/phpstan.neon.dist
++++ b/framework/phpstan.neon.dist
+@@ -1,7 +1,7 @@
+ parameters:
+     level: 10
+ 
+-    phpVersion: 80512
++    phpVersion: 80400
+ 
+     paths:
+         - src
+diff --git a/framework/src/Exception/ExceptionHandler.php b/framework/src/Exception/ExceptionHandler.php
+index a475458..8db9c17 100644
+--- a/framework/src/Exception/ExceptionHandler.php
++++ b/framework/src/Exception/ExceptionHandler.php
+@@ -253,7 +253,6 @@ final class ExceptionHandler implements ExceptionHandlerInterface
+             );
+             $parts = array_slice($parts, 1);
+ 
+-            $quality = 1.0;
+             $quality = 1.0;
+ 
+             foreach ($parts as $parameter) {
+@@ -272,7 +271,7 @@ final class ExceptionHandler implements ExceptionHandlerInterface
+                 $value = trim($matches[1]);
+ 
+                 $quality = preg_match(
+-                    '/^(?:0(?:.[0-9]{0,3})?|1(?:.0{0,3})?)$/D',
++                    '/^(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)$/D',
+                     $value
+                 ) === 1
+                     ? (float) $value
+@@ -281,15 +280,15 @@ final class ExceptionHandler implements ExceptionHandlerInterface
+ 
+             $jsonMatch = match ($mediaType) {
+                 'application/json' => 2,
+-                'application/' => 1,
+-                '/*' => 0,
++                'application/*' => 1,
++                '*/*' => 0,
+                 default => -1,
+             };
+ 
+             $textMatch = match ($mediaType) {
+                 'text/plain' => 2,
+-                'text/' => 1,
+-                '/*' => 0,
++                'text/*' => 1,
++                '*/*' => 0,
+                 default => -1,
+             };
+ 
+diff --git a/framework/tests/Unit/Exception/ExceptionHandlerTest.php b/framework/tests/Unit/Exception/ExceptionHandlerTest.php
+index d4c72a3..418cd64 100644
+--- a/framework/tests/Unit/Exception/ExceptionHandlerTest.php
++++ b/framework/tests/Unit/Exception/ExceptionHandlerTest.php
+@@ -303,7 +303,7 @@ final class ExceptionHandlerTest extends TestCase
+         $response = $this->handler->render(
+             new HttpException(403),
+             $this->request(
+-                'application/json;q=0, /;q=1'
++                'application/json;q=0, */*;q=1'
+             )
+         );
+ 
+@@ -313,6 +313,26 @@ final class ExceptionHandlerTest extends TestCase
+         );
+     }
+ 
++    public function testNegotiatesApplicationWildcard(): void
++    {
++        $response = $this->handler->render(
++            new HttpException(403),
++            $this->request('application/*;q=0.8, text/plain;q=0.2')
++        );
++
++        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
++    }
++
++    public function testMalformedQualityCannotSelectJson(): void
++    {
++        $response = $this->handler->render(
++            new HttpException(403),
++            $this->request('application/json;q=1x0, text/plain;q=0.5')
++        );
++
++        self::assertSame('text/plain; charset=UTF-8', $response->getHeaderLine('Content-Type'));
++    }
++
+     public function testRendersDebugJsonResponse(): void
+     {
+         $this->config->set('app.debug', true);
+diff --git a/framework/tests/Unit/Mail/MailTest.php b/framework/tests/Unit/Mail/MailTest.php
+new file mode 100644
+index 0000000..cefaa85
+--- /dev/null
++++ b/framework/tests/Unit/Mail/MailTest.php
+@@ -0,0 +1,99 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Careminate\Tests\Unit\Mail;
++
++use Careminate\Mail\Address;
++use Careminate\Mail\Attachment;
++use Careminate\Mail\Exception\MailException;
++use Careminate\Mail\Mailer;
++use Careminate\Mail\MessageBuilder;
++use Careminate\Mail\Queue\QueuedMailer;
++use Careminate\Mail\Queue\SendMailJob;
++use Careminate\Mail\Transport\ArrayTransport;
++use Careminate\Queue\Contract\QueueInterface;
++use PHPUnit\Framework\TestCase;
++
++final class MailTest extends TestCase
++{
++    private function builder(): MessageBuilder
++    {
++        return (new MessageBuilder(new Address('sender@example.invalid')))
++            ->to(new Address('recipient@example.invalid'))
++            ->subject('Report')
++            ->text('Ready');
++    }
++
++    public function testArrayDelivery(): void
++    {
++        $transport = new ArrayTransport();
++        $message = $this->builder()->build();
++        (new Mailer($transport))->send($message);
++
++        self::assertSame([$message], $transport->messages());
++        $transport->clear();
++        self::assertSame([], $transport->messages());
++    }
++
++    public function testInvalidAddress(): void
++    {
++        $this->expectException(MailException::class);
++        new Address('invalid');
++    }
++
++    public function testHeaderInjection(): void
++    {
++        $this->expectException(MailException::class);
++        $this->builder()->subject("x\r\nBcc: y")->build();
++    }
++
++    public function testMissingRecipient(): void
++    {
++        $this->expectException(MailException::class);
++        (new MessageBuilder(new Address('sender@example.invalid')))->text('Ready')->build();
++    }
++
++    public function testAttachment(): void
++    {
++        $attachment = new Attachment('report.txt', 'data');
++        self::assertSame([$attachment], $this->builder()->attach($attachment)->build()->attachments);
++    }
++
++    public function testQueueRoundTrip(): void
++    {
++        $transport = new ArrayTransport();
++        $job = new SendMailJob(new Mailer($transport));
++        $queue = $this->createMock(QueueInterface::class);
++        $queue->expects(self::once())->method('dispatch')->willReturnCallback(
++            /**
++             * @param array<string, mixed> $payload
++             */
++            static function (string $name, array $payload) use ($job): string {
++                self::assertSame('mail.send', $name);
++                $job->handle($payload);
++
++                return 'synthetic-id';
++            }
++        );
++
++        self::assertSame('synthetic-id', (new QueuedMailer($queue))->dispatch($this->builder()->build()));
++        $messages = $transport->messages();
++        self::assertCount(1, $messages);
++        self::assertSame('Ready', $messages[0]->text);
++    }
++
++    public function testQueuedAttachmentRejected(): void
++    {
++        $queue = $this->createMock(QueueInterface::class);
++        $queue->expects(self::never())->method('dispatch');
++        $this->expectException(MailException::class);
++        (new QueuedMailer($queue))->dispatch($this->builder()->attach(new Attachment('a.txt', 'a'))->build());
++    }
++
++    public function testInvalidJob(): void
++    {
++        $this->expectException(MailException::class);
++        (new SendMailJob(new Mailer(new ArrayTransport())))->handle([]);
++    }
++}
+diff --git a/framework/tests/Unit/Notification/NotificationHardeningTest.php b/framework/tests/Unit/Notification/NotificationHardeningTest.php
+new file mode 100644
+index 0000000..eaa123c
+--- /dev/null
++++ b/framework/tests/Unit/Notification/NotificationHardeningTest.php
+@@ -0,0 +1,64 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Careminate\Tests\Unit\Notification;
++
++use Careminate\Notification\Channel\ArrayChannel;
++use Careminate\Notification\Contract\RecipientResolverInterface;
++use Careminate\Notification\Exception\NotificationException;
++use Careminate\Notification\Notification;
++use Careminate\Notification\NotificationDispatcher;
++use Careminate\Notification\NotificationManager;
++use Careminate\Notification\Queue\SendNotificationJob;
++use Careminate\Notification\Recipient;
++use Careminate\RateLimiting\RateLimit;
++use Careminate\RateLimiting\RateLimiter;
++use Careminate\RateLimiting\Store\ArrayStore;
++use Careminate\Security\Communication\DeliveryThrottle;
++use PHPUnit\Framework\TestCase;
++
++final class NotificationHardeningTest extends TestCase
++{
++    public function testDisabledChannelCannotBeRegistered(): void
++    {
++        $manager = new NotificationManager(['array']);
++        $this->expectException(NotificationException::class);
++        $manager->register('mail', new ArrayChannel());
++    }
++
++    public function testNotificationLimitEnforcedByManager(): void
++    {
++        $manager = new NotificationManager(['array'], new DeliveryThrottle(new RateLimiter(new ArrayStore(), static fn (): int => 120), new RateLimit(10, 60), new RateLimit(1, 60)));
++        $channel = new ArrayChannel();
++        $manager->register('array', $channel);
++        $dispatcher = new NotificationDispatcher($manager);
++        $recipient = new Recipient('account:1');
++        $notification = new Notification('Report', 'Ready');
++        self::assertTrue($dispatcher->send($recipient, $notification, ['array'])['array']->successful);
++        self::assertFalse($dispatcher->send($recipient, $notification, ['array'])['array']->successful);
++        self::assertCount(1, $channel->messages());
++    }
++
++    public function testValidQueuedDeliveryUsesResolvedRecipient(): void
++    {
++        $manager = new NotificationManager(['array']);
++        $channel = new ArrayChannel();
++        $manager->register('array', $channel);
++        $resolver = $this->createMock(RecipientResolverInterface::class);
++        $resolver->expects(self::once())->method('resolve')->with('account:1')->willReturn(new Recipient('account:1'));
++        $job = new SendNotificationJob($resolver, $manager);
++        $job->handle(['recipient' => 'account:1', 'id' => str_repeat('a', 32), 'subject' => 'Title', 'body' => 'Body', 'channel' => 'array']);
++        self::assertCount(1, $channel->messages());
++        self::assertSame(str_repeat('a', 32), $channel->messages()[0]['notification']->identifier());
++    }
++
++    public function testUnexpectedQueueFieldRejectedBeforeResolver(): void
++    {
++        $resolver = $this->createMock(RecipientResolverInterface::class);
++        $resolver->expects(self::never())->method('resolve');
++        $job = new SendNotificationJob($resolver, new NotificationManager());
++        $this->expectException(NotificationException::class);
++        $job->handle(['recipient' => 'account:1', 'id' => str_repeat('a', 32), 'subject' => 'Title', 'body' => 'Body', 'channel' => 'array', 'email' => 'untrusted@example.invalid']);
++    }
++}
+diff --git a/framework/tests/Unit/Notification/NotificationTest.php b/framework/tests/Unit/Notification/NotificationTest.php
+index eaa123c..1827dfb 100644
+--- a/framework/tests/Unit/Notification/NotificationTest.php
++++ b/framework/tests/Unit/Notification/NotificationTest.php
+@@ -5,60 +5,80 @@ declare(strict_types=1);
+ namespace Careminate\Tests\Unit\Notification;
+ 
+ use Careminate\Notification\Channel\ArrayChannel;
+-use Careminate\Notification\Contract\RecipientResolverInterface;
++use Careminate\Notification\Contract\ChannelInterface;
+ use Careminate\Notification\Exception\NotificationException;
+ use Careminate\Notification\Notification;
+ use Careminate\Notification\NotificationDispatcher;
+ use Careminate\Notification\NotificationManager;
+-use Careminate\Notification\Queue\SendNotificationJob;
+ use Careminate\Notification\Recipient;
+-use Careminate\RateLimiting\RateLimit;
+-use Careminate\RateLimiting\RateLimiter;
+-use Careminate\RateLimiting\Store\ArrayStore;
+-use Careminate\Security\Communication\DeliveryThrottle;
+ use PHPUnit\Framework\TestCase;
++use RuntimeException;
+ 
+-final class NotificationHardeningTest extends TestCase
++final class NotificationTest extends TestCase
+ {
+-    public function testDisabledChannelCannotBeRegistered(): void
++    public function testDelivery(): void
+     {
+-        $manager = new NotificationManager(['array']);
+-        $this->expectException(NotificationException::class);
+-        $manager->register('mail', new ArrayChannel());
++        $manager = new NotificationManager();
++        $channel = new ArrayChannel();
++        $manager->register('array', $channel);
++        $notification = new Notification('Title', 'Body');
++
++        $results = (new NotificationDispatcher($manager))->send(new Recipient('account:1'), $notification, ['array']);
++
++        self::assertTrue($results['array']->successful);
++        $messages = $channel->messages();
++        self::assertCount(1, $messages);
++        self::assertSame($notification->identifier(), $messages[0]['notification']->identifier());
+     }
+ 
+-    public function testNotificationLimitEnforcedByManager(): void
++    public function testFailureIsolation(): void
+     {
+-        $manager = new NotificationManager(['array'], new DeliveryThrottle(new RateLimiter(new ArrayStore(), static fn (): int => 120), new RateLimit(10, 60), new RateLimit(1, 60)));
+-        $channel = new ArrayChannel();
+-        $manager->register('array', $channel);
+-        $dispatcher = new NotificationDispatcher($manager);
+-        $recipient = new Recipient('account:1');
+-        $notification = new Notification('Report', 'Ready');
+-        self::assertTrue($dispatcher->send($recipient, $notification, ['array'])['array']->successful);
+-        self::assertFalse($dispatcher->send($recipient, $notification, ['array'])['array']->successful);
+-        self::assertCount(1, $channel->messages());
++        $manager = new NotificationManager();
++        $manager->register('fail', new class implements ChannelInterface {
++            public function send(Recipient $recipient, Notification $notification): void
++            {
++                throw new RuntimeException('Synthetic channel failure.');
++            }
++        });
++        $manager->register('array', new ArrayChannel());
++
++        $results = (new NotificationDispatcher($manager))->send(new Recipient('account:1'), new Notification('Title', 'Body'), ['fail', 'array']);
++
++        self::assertFalse($results['fail']->successful);
++        self::assertTrue($results['array']->successful);
+     }
+ 
+-    public function testValidQueuedDeliveryUsesResolvedRecipient(): void
++    public function testUnknownChannelPreflight(): void
+     {
+-        $manager = new NotificationManager(['array']);
++        $manager = new NotificationManager();
+         $channel = new ArrayChannel();
+         $manager->register('array', $channel);
+-        $resolver = $this->createMock(RecipientResolverInterface::class);
+-        $resolver->expects(self::once())->method('resolve')->with('account:1')->willReturn(new Recipient('account:1'));
+-        $job = new SendNotificationJob($resolver, $manager);
+-        $job->handle(['recipient' => 'account:1', 'id' => str_repeat('a', 32), 'subject' => 'Title', 'body' => 'Body', 'channel' => 'array']);
+-        self::assertCount(1, $channel->messages());
+-        self::assertSame(str_repeat('a', 32), $channel->messages()[0]['notification']->identifier());
++
++        $this->expectException(NotificationException::class);
++        try {
++            (new NotificationDispatcher($manager))->send(new Recipient('account:1'), new Notification('Title', 'Body'), ['array', 'missing']);
++        } finally {
++            self::assertSame([], $channel->messages());
++        }
++    }
++
++    public function testInvalidRecipient(): void
++    {
++        $this->expectException(NotificationException::class);
++        new Recipient('ACCOUNT:1');
++    }
++
++    public function testInvalidSubject(): void
++    {
++        $this->expectException(NotificationException::class);
++        new Notification("a\nb", 'body');
+     }
+ 
+-    public function testUnexpectedQueueFieldRejectedBeforeResolver(): void
++    public function testDuplicateChannel(): void
+     {
+-        $resolver = $this->createMock(RecipientResolverInterface::class);
+-        $resolver->expects(self::never())->method('resolve');
+-        $job = new SendNotificationJob($resolver, new NotificationManager());
++        $manager = new NotificationManager();
++        $manager->register('array', new ArrayChannel());
+         $this->expectException(NotificationException::class);
+-        $job->handle(['recipient' => 'account:1', 'id' => str_repeat('a', 32), 'subject' => 'Title', 'body' => 'Body', 'channel' => 'array', 'email' => 'untrusted@example.invalid']);
++        $manager->resolve(['array', 'array']);
+     }
+ }
+diff --git a/phpunit.xml.dist b/phpunit.xml.dist
+index e994e90..52f9314 100644
+--- a/phpunit.xml.dist
++++ b/phpunit.xml.dist
+@@ -19,5 +19,9 @@
+         <env name="APP_DEBUG" value="false" force="true"/>
+         <env name="MAIL_MAILER" value="array" force="true"/>
+         <env name="CACHE_STORE" value="array" force="true"/>
++        <env name="DB_CONNECTION" value="audit-unconfigured" force="true"/>
++        <env name="PRIVATE_UPLOAD_ROOT" value="storage/private" force="true"/>
++        <env name="APP_PREVIOUS_KEYS" value="{}" force="true"/>
++        <env name="APP_KEY" value="" force="true"/>
+     </php>
+ </phpunit>
+\ No newline at end of file
+diff --git a/public/index.php b/public/index.php
+index eefbf9b..9a1d352 100644
+--- a/public/index.php
++++ b/public/index.php
+@@ -3,24 +3,29 @@
+ declare(strict_types=1);
+ 
+ use Careminate\Foundation\Application;
+-use Careminate\Health\Check\EnvironmentCheck;
+ use Careminate\Http\Contract\KernelInterface;
+ 
+-require dirname(__DIR__) . '/vendor/autoload.php';
++ini_set('display_errors', '0');
+ 
+-/** @var Application $application */
+-$application = require dirname(__DIR__)
+-    . '/bootstrap/app.php';
++try {
++    require dirname(__DIR__).'/vendor/autoload.php';
+ 
+-$application->container()
+-    ->make(KernelInterface::class)
+-    ->run();
+-
+-    $check = new EnvironmentCheck([
+-    'pdo',
+-    'intl',
+-    'sodium',
+-    'openssl',
+-]);
+-
+-var_dump($check->check());
+\ No newline at end of file
++    /** @var Application $application */
++    $application = require dirname(__DIR__).'/bootstrap/app.php';
++    $application->container()->make(KernelInterface::class)->run();
++} catch (Throwable) {
++    // Bootstrap, request capture or emission can fail outside the middleware.
++    error_log('Careminate HTTP initialization or emission failed.');
++    if (!headers_sent()) {
++        header_remove();
++        http_response_code(500);
++        header('Content-Type: application/json');
++        header('Cache-Control: no-store');
++        header('X-Content-Type-Options: nosniff');
++        header('X-Frame-Options: DENY');
++        header('Referrer-Policy: strict-origin-when-cross-origin');
++        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'HEAD') {
++            echo '{"message":"Internal server error."}';
++        }
++    }
++}
+diff --git a/routes/web.php b/routes/web.php
+index 6d86430..3e69aff 100644
+--- a/routes/web.php
++++ b/routes/web.php
+@@ -2,13 +2,16 @@
+ 
+ declare(strict_types=1);
+ 
+-use App\Http\Controllers\DownloadController;
++use App\Http\Controllers\Download\DownloadController;
+ use App\Http\Controllers\HealthController;
+ use App\Http\Controllers\HomeController;
+ use App\Http\Controllers\User\UserController;
+ use App\Http\Controllers\WelcomeController;
+ use App\Http\Middleware\ApiMiddleware;
++use Careminate\Health\Http\HealthController as InfrastructureHealthController;
++use Careminate\Http\Middleware\RequestSizeMiddleware;
+ use Careminate\Http\ResponseFactory;
++use Careminate\RateLimiting\Http\ThrottleMiddleware;
+ use Careminate\Routing\Contract\RouterInterface;
+ use Psr\Http\Message\ResponseInterface;
+ 
+@@ -56,7 +59,8 @@ return static function (
+     $router->post(
+         '/users',
+         [UserController::class, 'store'],
+-        'users.store'
++        'users.store',
++        middleware: [RequestSizeMiddleware::class]
+     );
+ 
+     /*
+@@ -110,6 +114,8 @@ return static function (
+                     ],
+                     'middleware' => [
+                         ApiMiddleware::class,
++                        RequestSizeMiddleware::class,
++                        ThrottleMiddleware::class,
+                     ],
+                 ],
+                 static function (
+@@ -167,19 +173,14 @@ return static function (
+     );
+ 
+     $router->get(
+-    '/health/live',
+-
+-    [InfrastructureHealthController::class, 'live'],
+-
+-    'health.live'
+-);
+-
+-$router->get(
+-    '/health/ready',
+-
+-    [InfrastructureHealthController::class, 'ready'],
+-
+-    'health.ready'
+-);
++        '/health/live',
++        [InfrastructureHealthController::class, 'live'],
++        'health.live'
++    );
+ 
++    $router->get(
++        '/health/ready',
++        [InfrastructureHealthController::class, 'ready'],
++        'health.ready'
++    );
+ };
+diff --git a/tests/Feature/HealthFeatureTest.php b/tests/Feature/HealthFeatureTest.php
+index a8c0b41..a5e6300 100644
+--- a/tests/Feature/HealthFeatureTest.php
++++ b/tests/Feature/HealthFeatureTest.php
+@@ -1,21 +1,40 @@
+ <?php
+ 
+ declare(strict_types=1);
++
+ namespace App\Tests\Feature;
++
++use Careminate\Deployment\MaintenanceMode;
+ use Careminate\Http\Contract\KernelInterface;
+ use Careminate\Http\Contract\RequestFactoryInterface;
+ use Careminate\Testing\Http\TestClient;
+ use PHPUnit\Framework\TestCase;
++use RuntimeException;
++
+ final class HealthFeatureTest extends TestCase
+ {
+     public function testLiveness(): void
+     {
+-        $app = require dirname(__DIR__, 2) . '/bootstrap/app.php';
++        $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
+         $container = $app->container();
+-        $client = new TestClient($container->make(KernelInterface::class), $container->make(RequestFactoryInterface::class));
+-        $response = $client->request('GET', 'http://localhost/health/live');
+-        self::assertSame(200, $response->status());
+-        self::assertSame(['status' => 'alive'], $response->json());
+-        self::assertSame(['no-store'], $response->header('Cache-Control'));
++        $temp = sys_get_temp_dir().DIRECTORY_SEPARATOR.'careminate-health-'.bin2hex(random_bytes(12));
++        if (!mkdir($temp, 0700)) {
++            throw new RuntimeException('Cannot create test maintenance directory.');
++        }
++
++        try {
++            $container->instance(MaintenanceMode::class, new MaintenanceMode($temp));
++            $client = new TestClient(
++                $container->make(KernelInterface::class),
++                $container->make(RequestFactoryInterface::class),
++            );
++            $response = $client->request('GET', 'http://localhost/health/live');
++            self::assertSame(200, $response->status());
++            self::assertSame(['status' => 'alive'], $response->json());
++            self::assertSame(['no-store'], $response->header('Cache-Control'));
++            self::assertSame(['nosniff'], $response->header('X-Content-Type-Options'));
++        } finally {
++            rmdir($temp);
++        }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/tests/Smoke/bootstrap-recovery.php b/tests/Smoke/bootstrap-recovery.php
+new file mode 100644
+index 0000000..bccc4ce
+--- /dev/null
++++ b/tests/Smoke/bootstrap-recovery.php
+@@ -0,0 +1,88 @@
++<?php
++
++declare(strict_types=1);
++
++use App\Http\Controllers\Download\DownloadController;
++use Careminate\Database\Contract\ConnectionManagerInterface;
++use Careminate\Deployment\MaintenanceMode;
++use Careminate\Health\Http\HealthController;
++use Careminate\Http\Contract\KernelInterface;
++use Careminate\Http\Contract\RequestFactoryInterface;
++use Careminate\Localization\Contract\TranslatorInterface;
++use Careminate\RateLimiting\Contract\RateLimitStoreInterface;
++use Careminate\RateLimiting\Store\ArrayStore;
++use Careminate\Scheduling\Schedule;
++use Careminate\Validation\Contract\ValidatorInterface;
++
++if (PHP_SAPI !== 'cli') {
++    exit(2);
++}
++
++$base = dirname(__DIR__, 2);
++require $base.'/vendor/autoload.php';
++
++function requireRecovery(bool $pass, string $description): void
++{
++    if (!$pass) {
++        throw new RuntimeException('FAIL: '.$description);
++    }
++    echo 'PASS: '.$description.PHP_EOL;
++}
++
++// Dedicated CLI process, no production DB, mail or worker operations.
++foreach ([
++    'APP_ENV' => 'testing',
++    'APP_DEBUG' => 'false',
++    'APP_LOCALE' => 'ar',
++    'APP_FALLBACK_LOCALE' => 'en',
++    'MAIL_MAILER' => 'array',
++    'CACHE_STORE' => 'array',
++    'DB_CONNECTION' => 'audit-unconfigured',
++    'APP_PREVIOUS_KEYS' => '{}',
++    'APP_KEY' => '',
++    'PRIVATE_UPLOAD_ROOT' => 'storage/private',
++] as $name => $value) {
++    putenv($name.'='.$value);
++}
++
++$application = require $base.'/bootstrap/app.php';
++$c = $application->container();
++$application->boot();
++requireRecovery($application->isBooted(), 'Application boots with configured environment');
++requireRecovery($application->config()->get('app.environment') === 'testing', 'Loaded environment used');
++requireRecovery($application->config()->get('uploads.root') === $application->basePath().DIRECTORY_SEPARATOR.'storage/private', 'Upload path anchored to application root');
++requireRecovery($c->make(ValidatorInterface::class) instanceof ValidatorInterface, 'Validation provider registered');
++requireRecovery($c->make(TranslatorInterface::class)->translate('messages.welcome', ['name' => 'Careminate']) === 'مرحبًا بك في Careminate', 'Default locale is loaded before provider registration');
++requireRecovery(class_exists(DownloadController::class) && class_exists(HealthController::class), 'Route targets autoload');
++requireRecovery(count($c->make(Schedule::class)->tasks()) === 3, 'All three scheduled tasks registered');
++requireRecovery($c->make(ConnectionManagerInterface::class) instanceof ConnectionManagerInterface, 'Database manager binding resolves without a connection');
++
++$tmp = sys_get_temp_dir().DIRECTORY_SEPARATOR.'careminate-audit-'.bin2hex(random_bytes(12));
++if (!mkdir($tmp, 0700)) {
++    throw new RuntimeException('Cannot create isolated maintenance directory.');
++}
++try {
++    $maintenance = new MaintenanceMode($tmp);
++    $c->instance(MaintenanceMode::class, $maintenance);
++    $c->instance(RateLimitStoreInterface::class, new ArrayStore());
++    $kernel = $c->make(KernelInterface::class);
++    $requests = $c->make(RequestFactoryInterface::class);
++    $live = $kernel->handle($requests->create('GET', 'http://localhost/health/live'));
++    requireRecovery($live->getStatusCode() === 200 && json_decode((string) $live->getBody(), true, 16, JSON_THROW_ON_ERROR) === ['status' => 'alive'], 'Health liveness route');
++    requireRecovery($live->getHeaderLine('Cache-Control') === 'no-store', 'Liveness is not cached');
++    $missing = $kernel->handle($requests->create('GET', 'http://localhost/audit/missing'));
++    requireRecovery($missing->getStatusCode() === 404 && $missing->getHeaderLine('X-Frame-Options') === 'DENY', 'Security headers on routed errors');
++    $oversized = $kernel->handle($requests->create('POST', 'http://localhost/api/v1/users')->withHeader('Content-Length', '1048577'));
++    requireRecovery($oversized->getStatusCode() === 413, 'API rejects oversized framing');
++    $ready = $kernel->handle($requests->create('GET', 'http://localhost/health/ready'));
++    requireRecovery($ready->getStatusCode() === 503, 'Readiness fails closed with unavailable database');
++    $maintenance->enable();
++    $blocked = $kernel->handle($requests->create('GET', 'http://localhost/health/live'));
++    requireRecovery($blocked->getStatusCode() === 503 && $blocked->getHeaderLine('Retry-After') === '60', 'Maintenance gate uses isolated marker');
++} finally {
++    if (isset($maintenance)) {
++        $maintenance->disable();
++    }
++    rmdir($tmp);
++}
++echo "Bootstrap recovery smoke test passed.\n";
+diff --git a/tools/release/verify-recovered-application.sh b/tools/release/verify-recovered-application.sh
+new file mode 100644
+index 0000000..a2bb1ff
+--- /dev/null
++++ b/tools/release/verify-recovered-application.sh
+@@ -0,0 +1,13 @@
++#!/usr/bin/env bash
++set -euo pipefail
++cd "$(dirname "$0")/../.."
++test -f vendor/autoload.php && test -f vendor/bin/phpunit
++composer validate --strict
++composer check-platform-reqs
++composer dump-autoload --optimize --strict-psr --strict-ambiguous
++php tests/Smoke/bootstrap-recovery.php
++php careminate list
++php careminate route:list --json
++php careminate schedule:list
++php vendor/bin/phpunit --fail-on-warning --fail-on-risky --fail-on-deprecation
++echo "Application recovery gates passed; staging and release verification still required."

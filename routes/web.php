@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-use App\Http\Controllers\DownloadController;
+use App\Http\Controllers\Download\DownloadController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\User\UserController;
 use App\Http\Controllers\WelcomeController;
 use App\Http\Middleware\ApiMiddleware;
+use Careminate\Health\Http\HealthController as InfrastructureHealthController;
+use Careminate\Http\Middleware\RequestSizeMiddleware;
 use Careminate\Http\ResponseFactory;
+use Careminate\RateLimiting\Http\ThrottleMiddleware;
 use Careminate\Routing\Contract\RouterInterface;
 use Psr\Http\Message\ResponseInterface;
 
@@ -21,17 +24,9 @@ return static function (
     | Web routes
     |--------------------------------------------------------------------------
     */
-    $router->get(
-        '/welcome',
-        [WelcomeController::class, 'index'],
-        'welcome'
-    );
+    $router->get('/welcome',[WelcomeController::class, 'index'],'welcome');
 
-    $router->get(
-        '/',
-        HomeController::class,
-        'home'
-    );
+    $router->get('/',HomeController::class,'home');
 
     $router->get(
         '/health',
@@ -56,7 +51,8 @@ return static function (
     $router->post(
         '/users',
         [UserController::class, 'store'],
-        'users.store'
+        'users.store',
+        middleware: [RequestSizeMiddleware::class]
     );
 
     /*
@@ -110,6 +106,8 @@ return static function (
                     ],
                     'middleware' => [
                         ApiMiddleware::class,
+                        RequestSizeMiddleware::class,
+                        ThrottleMiddleware::class,
                     ],
                 ],
                 static function (
@@ -167,19 +165,14 @@ return static function (
     );
 
     $router->get(
-    '/health/live',
+        '/health/live',
+        [InfrastructureHealthController::class, 'live'],
+        'health.live'
+    );
 
-    [InfrastructureHealthController::class, 'live'],
-
-    'health.live'
-);
-
-$router->get(
-    '/health/ready',
-
-    [InfrastructureHealthController::class, 'ready'],
-
-    'health.ready'
-);
-
+    $router->get(
+        '/health/ready',
+        [InfrastructureHealthController::class, 'ready'],
+        'health.ready'
+    );
 };

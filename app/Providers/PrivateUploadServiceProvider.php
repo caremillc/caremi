@@ -21,11 +21,28 @@ final class PrivateUploadServiceProvider extends ServiceProvider
     {
         $container = $this->container();
         $config = $this->application()->config();
-        $container->singleton(PrivateUploadStorage::class, static function (ContainerInterface $c) use ($config): PrivateUploadStorage {
+        $basePath = $this->application()->basePath();
+        $container->singleton(PrivateUploadStorage::class, static function (ContainerInterface $c) use ($config, $basePath): PrivateUploadStorage {
             $root = $config->get('uploads.root');
             $limit = $config->get('uploads.max_bytes', 2097152);
             if (!is_string($root) || $root === '' || !is_int($limit)) {
                 throw new \LogicException('Invalid private upload configuration.');
+            }
+            $canonical = realpath($root);
+            $public = realpath($basePath.'/public');
+            if ($canonical === false || $public === false) {
+                throw new \LogicException('Private or public storage directory is unavailable.');
+            }
+            $privatePath = rtrim(str_replace('\\', '/', $canonical), '/');
+            $publicPath = rtrim(str_replace('\\', '/', $public), '/');
+            if (PHP_OS_FAMILY === 'Windows') {
+                $privatePath = strtolower($privatePath);
+                $publicPath = strtolower($publicPath);
+            }
+            if ($privatePath === $publicPath
+                || str_starts_with($privatePath.'/', $publicPath.'/')
+                || str_starts_with($publicPath.'/', $privatePath.'/')) {
+                throw new \LogicException('Private uploads must be separate from the public directory.');
             }
             return new PrivateUploadStorage($root, new UploadPolicy($limit));
         });
